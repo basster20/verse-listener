@@ -1,0 +1,18 @@
+Gemma is provided under and subject to the Gemma Terms of Use found at
+https://ai.google.dev/gemma/terms
+
+Model: google/embeddinggemma-300m
+ONNX conversion: onnx-community/embeddinggemma-300m-ONNX
+Files redistributed with VSL: onnx/model_q4.onnx and onnx/model_q4.onnx_data
+Copyright: Google LLC. EmbeddingGemma and Gemma are trademarks of Google LLC.
+
+This notice accompanies the Gemma model and its derivative distributed with
+Verse Listener (VSL), as required by section 3.1 of the Gemma Terms of Use.
+Recipients must comply with the Gemma Terms of Use and the Gemma Prohibited Use
+Policy (https://ai.google.dev/gemma/prohibited_use_policy), which are installed
+beside this notice as Gemma-Terms-of-Use.txt and
+Gemma-Prohibited-Use-Policy.txt.
+
+VSL redistributes the model weights as published; it has not modified them.
+VSL uses the model locally, to embed verse text and operator queries for
+offline semantic search. No query text is transmitted anywhere.
