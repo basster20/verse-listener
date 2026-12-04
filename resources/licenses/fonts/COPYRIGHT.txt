@@ -1,11 +1,36 @@
 Bundled font copyright notices
 
+Both fonts are licensed under the SIL Open Font License, Version 1.1. Each font
+has its own licence file, because condition 2 of the OFL requires the copyright
+notice and the licence to accompany each copy of the Font Software.
+
 Inter
+-----
   Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
-  Licensed under the SIL Open Font License, Version 1.1.
+
+  Licence text:  OFL-1.1.txt
+  Files shipped: assets/fonts/InterVariable.ttf (Inter 4.001)
+
+  Reproduced verbatim from the upstream Inter OFL.txt. Unchanged by VSL.
 
 Figtree
-  Copyright (c) 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)
-  Licensed under the SIL Open Font License, Version 1.1.
+-------
+  Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)
 
-The full licence text is OFL-1.1.txt in this directory.
+  Licence text:  Figtree-OFL.txt
+  Files shipped: assets/fonts/Figtree-Variable.ttf
+                 assets/fonts/Figtree-Variable-Italic.ttf
+                 (Version 2.002, wght 300-900)
+
+  The copyright statement above is the exact wording used by the upstream
+  project in OFL.txt, in the font's name table (name ID 0) and in Google Fonts
+  METADATA.pb. It deliberately carries no "(c)" prefix: adding one would alter
+  the statement the copyright holder specified.
+
+Use in VSL
+----------
+The fonts render the VSL interface and presentation canvas. They are bundled
+inside the application only. They are not distributed as standalone font files,
+not offered for separate download and not sold separately, as required by
+condition 1 of the OFL. Neither font file has been modified and neither is
+renamed.
