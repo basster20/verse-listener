@@ -39,6 +39,8 @@ EXCLUDED = {
     "pip", "setuptools", "pytest", "pluggy", "iniconfig", "pygments",
     "pyinstaller", "pyinstaller-hooks-contrib", "altgraph", "pefile",
     "pywin32-ctypes", "vsl", "vsl-native",
+    # Excluded from the PyInstaller build by packaging/vsl.spec.
+    "pyside6-pdf", "pyside6-webengine",
 }
 
 #: Distributions whose files are collected by PyInstaller into the bundle.
