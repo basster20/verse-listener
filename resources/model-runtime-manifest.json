@@ -1,0 +1,240 @@
+{
+  "schemaVersion": 1,
+  "purpose": "Declared runtime resources for the N-1.13 VSL distribution build.",
+  "model": {
+    "repository": "nvidia/nemotron-speech-streaming-en-0.6b",
+    "revision": "ebe59e5a817142986528bbbee5dba8db7b38ed50",
+    "architecture": "Cache-aware FastConformer-RNNT (24 encoder layers, 600M parameters)",
+    "language": "English",
+    "precision": "Q8_0 GGUF (mixed Q8_0/F16/F32 tensors)",
+    "artifact": {
+      "relativePath": "models/nvidia/nemotron-speech-streaming-en-0.6b/ebe59e5a817142986528bbbee5dba8db7b38ed50/nemotron-speech-streaming-en-0.6b.q8_0.gguf",
+      "name": "nemotron-speech-streaming-en-0.6b.q8_0.gguf",
+      "bytes": 699872960,
+      "sha256": "d9a01898d2a611c8764e23a1c2f45e70bbd5a425dc4de93692ac951dd603812d"
+    },
+    "tokenizer": "Embedded in the GGUF",
+    "companionFiles": [],
+    "licence": {
+      "name": "NVIDIA Open Model License Agreement",
+      "identifier": "nvidia-open-model-license",
+      "url": "https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/",
+      "modelCard": "https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b",
+      "termsSummary": "Use is governed by the NVIDIA Open Model License Agreement. The model card states the model is ready for commercial and non-commercial use. This is not an unrestricted-rights grant; the agreement controls redistribution and use.",
+      "redistributionReviewRequired": true
+    },
+    "streaming": {
+      "protocol": "NeMo-Speech.cpp /v1/audio/transcriptions/realtime",
+      "rightContextFrames": 13,
+      "chunkMs": 1120,
+      "supportedRightContextFrames": [
+        13,
+        6,
+        1,
+        0
+      ],
+      "supportedChunkMs": [
+        1120,
+        560,
+        160,
+        80
+      ],
+      "sampleRate": 16000,
+      "channels": 1,
+      "encoding": "s16le PCM",
+      "endpointingMs": 800,
+      "languageField": "en",
+      "targetLangSent": false
+    }
+  },
+  "runtime": {
+    "name": "NeMo-Speech.cpp",
+    "version": "0.3.0",
+    "sourceTag": "v0.3.0",
+    "sourceRevision": "69154fdf9de0e77f7c62d4472245fff7c79fd8f5",
+    "relativeDirectory": "runtime/nemo-speech/0.3.0/bin",
+    "executable": "nemo-speech.exe",
+    "requiredLibraries": [
+      "nemo_speech_asr.dll",
+      "ggml.dll",
+      "ggml-base.dll",
+      "ggml-cpu.dll",
+      "llama.dll",
+      "llama-common.dll"
+    ],
+    "files": [
+      {
+        "name": "concrt140.dll",
+        "bytes": 324208,
+        "sha256": "2405355f0a58067b258f8df33c327e3a3d716eaac5a3a5aebb757842d85bd376"
+      },
+      {
+        "name": "ggml-base.dll",
+        "bytes": 692736,
+        "sha256": "00b4c4100e4dffe140ed44e7bedb26530dc193b287b3b4a069375b4e94508edb"
+      },
+      {
+        "name": "ggml-cpu.dll",
+        "bytes": 947200,
+        "sha256": "41ca6a37696f60f49fdf4c0e3e09fef4311e12e69fa66478e211d1e376eed83d"
+      },
+      {
+        "name": "ggml.dll",
+        "bytes": 61952,
+        "sha256": "ba225415e3fe7a398330cc0320ed9a4744ed5513a3a374a239830a41b46b5cff"
+      },
+      {
+        "name": "llama-common.dll",
+        "bytes": 8347136,
+        "sha256": "6e1779b476e9046a7c93d775a1262d2b7ac90e0722cae5e360afde759fad79b1"
+      },
+      {
+        "name": "llama.dll",
+        "bytes": 2716160,
+        "sha256": "58095f769eb05b97fbc07bb944662320c252f060e26614bd8f95846d278ab874"
+      },
+      {
+        "name": "msvcp140.dll",
+        "bytes": 557728,
+        "sha256": "0f885b509a685d2bbfa652fed26b5fb31d88fbdab0a978c641d1c7b8aa460aa9"
+      },
+      {
+        "name": "msvcp140_1.dll",
+        "bytes": 35952,
+        "sha256": "bfad5aef4c63a669e3c140655cdfdf395b6c979b400a447bd5dcb65ed8826c3d"
+      },
+      {
+        "name": "msvcp140_2.dll",
+        "bytes": 280200,
+        "sha256": "3ea06f0ee098b4823cb79599df3780e7f23cce52c19aac31d2a0d47efe33a5e9"
+      },
+      {
+        "name": "msvcp140_atomic_wait.dll",
+        "bytes": 50304,
+        "sha256": "640b2aefced484d0368eea5bdd06addd0658a3a70a49256e560d6923b404a479"
+      },
+      {
+        "name": "msvcp140_codecvt_ids.dll",
+        "bytes": 31872,
+        "sha256": "f2069a52880ec885ee7f0511186100eb7fada0411a2b4948fafea7735b878a18"
+      },
+      {
+        "name": "nemo-speech.exe",
+        "bytes": 1857536,
+        "sha256": "559ccf43f8fe97807ea92cf8ca2e5c0e158e0825071186536eaa3708b0581fef"
+      },
+      {
+        "name": "nemo_speech_asr.dll",
+        "bytes": 4348416,
+        "sha256": "7ac6117c79c847c76a2117389b3d6087b489ffce36ab420bc1e8418e965a79ea"
+      },
+      {
+        "name": "nemo_speech_asr_c.dll",
+        "bytes": 60928,
+        "sha256": "8b4a693fc5e8641b85bcb471ffb58b15d7ee42c8a1e97aa30f63cbbdbf437fda"
+      },
+      {
+        "name": "nemo_speech_nmt.dll",
+        "bytes": 249344,
+        "sha256": "096a921e15a3c2fb10386a4eb9a5e0164a9cb19e3986cdaf3c0755d4b11377d8"
+      },
+      {
+        "name": "nemo_speech_nmt_c.dll",
+        "bytes": 23552,
+        "sha256": "794d270b323085cae27f00b8e47e265e21e4644a78b8f0ed892142c9b72b25f8"
+      },
+      {
+        "name": "nemo_speech_speechlm.dll",
+        "bytes": 3703296,
+        "sha256": "3815041fc58a6c42b00db41cca09a29f3db240f739813697fcd76b03b06dd145"
+      },
+      {
+        "name": "nemo_speech_tts.dll",
+        "bytes": 2102272,
+        "sha256": "573dd4ceac196ab7ab547d0f01c1471d883a5a5fa0a117c0045f45d7b048b29a"
+      },
+      {
+        "name": "vcomp140.dll",
+        "bytes": 193152,
+        "sha256": "55aba23cdcd6484fbb06f4155b8ca75adfce7a881f10afd0c49457165e677164"
+      },
+      {
+        "name": "vcruntime140.dll",
+        "bytes": 124544,
+        "sha256": "d5e4d9a3e835fa679450145d6a7d94e36573a509317111904d9b3712c30d9066"
+      },
+      {
+        "name": "vcruntime140_1.dll",
+        "bytes": 49792,
+        "sha256": "1f2d41c4aa5db0bc33ebf7b66d72943a817d7ce6cbe880502a9403823633093f"
+      }
+    ],
+    "backend": "CPU (--asr.backend.gpu -1)",
+    "asrThreads": 3,
+    "httpThreads": 2,
+    "startupCommandContract": [
+      "serve",
+      "--asr-model <pinned-gguf>",
+      "--host 127.0.0.1",
+      "--port <port>",
+      "--no-ui",
+      "--asr.backend.gpu -1",
+      "--endpointing",
+      "--stop-history-eou-ms 800",
+      "--threads 2",
+      "--asr.backend.threads 3",
+      "--asr.streaming.rnnt_right_context 13"
+    ]
+  },
+  "loadingContract": {
+    "rootEnvironmentVariable": "VSL_RESOURCE_ROOT",
+    "resolutionOrder": [
+      "VSL_RESOURCE_ROOT",
+      "resources directory beside the executable",
+      "application directory"
+    ],
+    "modelPath": "<resource-root>/models/nvidia/nemotron-speech-streaming-en-0.6b/ebe59e5a817142986528bbbee5dba8db7b38ed50/nemotron-speech-streaming-en-0.6b.q8_0.gguf",
+    "runtimePath": "<resource-root>/runtime/nemo-speech/0.3.0/bin/nemo-speech.exe",
+    "networkDownloadAtStartup": false,
+    "externalCacheLookup": false,
+    "integrityCheck": "File size and SHA-256 before native runtime startup; runtime --version must report 0.3.0.",
+    "failureBehaviour": "Show an actionable startup error with Retry/Exit. Never substitute another model."
+  },
+  "packaging": {
+    "include": [
+      {
+        "source": "models/nvidia/nemotron-speech-streaming-en-0.6b/ebe59e5a817142986528bbbee5dba8db7b38ed50/nemotron-speech-streaming-en-0.6b.q8_0.gguf",
+        "destination": "models/nvidia/nemotron-speech-streaming-en-0.6b/ebe59e5a817142986528bbbee5dba8db7b38ed50/nemotron-speech-streaming-en-0.6b.q8_0.gguf",
+        "required": true
+      },
+      {
+        "source": "runtime/nemo-speech/0.3.0/bin",
+        "destination": "runtime/nemo-speech/0.3.0/bin",
+        "required": true
+      },
+      {
+        "source": "resources/model-runtime-manifest.json",
+        "destination": "resources/model-runtime-manifest.json",
+        "required": true
+      }
+    ],
+    "exclude": [
+      "bench_out",
+      "tests",
+      "docs",
+      ".venv",
+      "__pycache__",
+      "*.pyc",
+      "*.log"
+    ],
+    "buildMustFailIfMissing": true,
+    "oneFile": {
+      "supported": true,
+      "extractionRoot": "%LOCALAPPDATA%/VSL/resources/nemo-speech-en-0.6b-ebe59e5a",
+      "requiredFreeBytes": 900000000,
+      "verifyExtractedSha256": true,
+      "reuseVerifiedExtraction": true,
+      "setEnvironmentBeforeImport": "VSL_RESOURCE_ROOT"
+    }
+  }
+}

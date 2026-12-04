@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "captured": "2026-11-23",
+  "application": "VSL",
+  "pack": {
+    "pack_id": "embeddings",
+    "version": "2.0.2",
+    "sha256": "49fc10c66c1a4b82db7b11501920365e5460647196c39b1fe374fd336bac6d56",
+    "size_bytes": 348708618,
+    "installed_at": "2026-10-22T15:58:21.312773700+00:00",
+    "source": "download"
+  },
+  "root_hint": "semantic resource root",
+  "rows": 31078,
+  "dim": 768,
+  "matrix_bytes": 95471616,
+  "expected_bytes": 95471616,
+  "output": "sentence_embedding",
+  "files": {
+    "model": {
+      "path": "onnx_models/embeddinggemma/onnx/model_q4.onnx",
+      "present": true,
+      "bytes": 519322,
+      "sha256": "ad1dfee81a70f7944b9b9d1cc6e48075b832881cf33fab2f2b248be78f3f0043"
+    },
+    "tokenizer": {
+      "path": "onnx_models/embeddinggemma/tokenizer.json",
+      "present": true,
+      "bytes": 20323312,
+      "sha256": "4dda02faaf32bc91031dc8c88457ac272b00c1016cc679757d1c441b248b9c47"
+    },
+    "matrix": {
+      "path": "vectors/verses_mapsorted_f32.bin",
+      "present": true,
+      "bytes": 95471616,
+      "sha256": "0ba94cd31caa033f18063f40fada051164f14adfab303962738c0a410e25480f"
+    },
+    "map": {
+      "path": "mappings/dual_embeddinggemma_map.json",
+      "present": true,
+      "bytes": 13016978,
+      "sha256": "46d29d4665be81c01c1a74dfd4feb5495938c2828a096170a4f64f77c26cb259"
+    }
+  }
+}

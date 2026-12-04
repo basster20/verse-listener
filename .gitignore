@@ -1,0 +1,36 @@
+# VSL source repository exclusions.
+#
+# Development environment, build output and runtime state are never committed.
+# Third-party binaries and model weights are fetched per
+# resources/model-runtime-manifest.json; their licence notices are kept.
+
+# Python development environment
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+
+# Build and packaging output
+build/
+dist/
+
+# Runtime state, captures, benchmarks and logs
+data/
+bench_out/
+screenshots/
+*.log
+
+# Model weights (large, third-party, installed separately)
+models/
+
+# Native runtime binaries (notices under runtime/**/ are kept)
+runtime/**/bin/
+
+# Semantic retrieval pack (licensed resource, installed separately)
+semantic/
+
+# OS / editor noise
+Thumbs.db
+Desktop.ini
+.DS_Store

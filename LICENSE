@@ -1,0 +1,41 @@
+# VSL — proprietary software. All rights reserved.
+
+Copyright (c) 2026 VSL. All rights reserved.
+
+VSL is proprietary, closed-source software. This repository and its contents
+are confidential and are made available only to persons authorised in writing
+by the copyright holder.
+
+No licence or permission is granted to use, copy, modify, merge, publish,
+distribute, sublicense, sell, host, reverse engineer or create derivative
+works from this software or its source code, except as expressly authorised in
+writing by the copyright holder.
+
+This file is a proprietary notice, not an open-source licence. No open-source
+licence has been applied to the VSL application source code.
+
+## Third-party components
+
+This repository and the VSL distribution contain third-party components that
+remain under their own licences and are **not** covered by the notice above:
+
+- Qt / PySide6 — GNU Lesser General Public License v3.
+- NeMo-Speech.cpp runtime — Apache License 2.0.
+- Nvidia Nemotron Speech Streaming English 0.6B model weights — NVIDIA Open
+  Model License Agreement (distributed separately, not part of this
+  repository).
+- NDI runtime — Vizrt NDI AB, NDI SDK licence.
+- Bible translations — public domain (KJV, ASV, subject to Crown rights in the
+  United Kingdom) and Creative Commons Attribution-ShareAlike 4.0 (Biblica
+  Yoruba, Igbo, Hausa editions).
+- Fonts — SIL Open Font License 1.1.
+
+See `THIRD_PARTY_NOTICES.md` and `resources/licenses/` for the full notices and
+licence texts. Where this notice and a third-party licence conflict about a
+third-party component, the third-party licence governs that component.
+
+## Distribution
+
+Source code is held in a private repository. Binary distributions of VSL are
+published only through the owner's public release channel, and only when the
+applicable third-party distribution conditions have been satisfied.

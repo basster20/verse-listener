@@ -1,0 +1,24 @@
+# Byte-exact assets. Several files are integrity-checked by SHA-256
+# (assets/bible/SHA256SUMS, resources/model-runtime-manifest.json), so Git
+# must never rewrite their line endings or encoding.
+*.json      -text
+*.ttf       -text
+*.otf       -text
+*.ico       -text
+*.png       -text
+*.jpg       -text
+*.jpeg      -text
+*.pdf       -text
+*.gguf      -text
+*.dll       -text
+*.exe       -text
+SHA256SUMS  -text
+
+# Source and documents: normalise to LF in the repository.
+*.py        text eol=lf
+*.qml       text eol=lf
+*.md        text eol=lf
+*.iss       text eol=lf
+*.toml      text eol=lf
+*.ps1       text eol=crlf
+*.bat       text eol=crlf

@@ -1,0 +1,189 @@
+{
+  "version": 1,
+  "description": "VSL retrieval acceptance queries and their expected observable result. 'evidence' records how each expectation is grounded: catalogued = existing VSL alias/reference behaviour; inferred = implementation consistent with the documented contract.",
+  "source": "VSL reference and retrieval implementation",
+  "cases": [
+    {
+      "query": "John 3:16",
+      "kind": "exact",
+      "path": "reference",
+      "first": "John 3:16",
+      "evidence": "catalogued"
+    },
+    {
+      "query": "Genesis 1:1",
+      "kind": "exact",
+      "path": "reference",
+      "first": "Genesis 1:1",
+      "evidence": "catalogued"
+    },
+    {
+      "query": "Philippians 4:13",
+      "kind": "exact",
+      "path": "reference",
+      "first": "Philippians 4:13",
+      "evidence": "catalogued"
+    },
+    {
+      "query": "1st John 4:8",
+      "kind": "numbered",
+      "path": "reference",
+      "first": "1 John 4:8",
+      "evidence": "catalogued"
+    },
+    {
+      "query": "II Timothy 3:16",
+      "kind": "numbered",
+      "path": "reference",
+      "first": "2 Timothy 3:16",
+      "evidence": "catalogued"
+    },
+    {
+      "query": "1 Cor 13:4",
+      "kind": "abbreviated",
+      "path": "reference",
+      "first": "1 Corinthians 13:4",
+      "evidence": "catalogued"
+    },
+    {
+      "query": "Ps 23",
+      "kind": "abbreviated",
+      "path": "reference",
+      "first": "Psalms 23",
+      "evidence": "catalogued"
+    },
+    {
+      "query": "Heb 11:1",
+      "kind": "abbreviated",
+      "path": "reference",
+      "first": "Hebrews 11:1",
+      "evidence": "catalogued"
+    },
+    {
+      "query": "john3:16",
+      "kind": "joined",
+      "path": "reference",
+      "first": "John 3:16",
+      "evidence": "inferred"
+    },
+    {
+      "query": "1john4:8",
+      "kind": "joined",
+      "path": "reference",
+      "first": "1 John 4:8",
+      "evidence": "inferred"
+    },
+    {
+      "query": "psalm23",
+      "kind": "joined",
+      "path": "reference",
+      "first": "Psalms 23",
+      "evidence": "inferred"
+    },
+    {
+      "query": "Psalm 23:1-4",
+      "kind": "range",
+      "path": "reference",
+      "first": "Psalms 23:1-4",
+      "evidence": "catalogued"
+    },
+    {
+      "query": "the lord is my shepherd",
+      "kind": "phrase-alias",
+      "path": "reference",
+      "first": "Psalms 23",
+      "evidence": "catalogued"
+    },
+    {
+      "query": "golden rule",
+      "kind": "phrase-alias",
+      "path": "reference",
+      "first": "Matthew 7:12",
+      "evidence": "catalogued"
+    },
+    {
+      "query": "Jhon 3:16",
+      "kind": "misspelled",
+      "path": "reference",
+      "first": "John 3:16",
+      "evidence": "catalogued"
+    },
+    {
+      "query": "mathew 5:3",
+      "kind": "misspelled",
+      "path": "reference",
+      "first": "Matthew 5:3",
+      "evidence": "catalogued"
+    },
+    {
+      "query": "turn to romans 8 28",
+      "kind": "voice-command",
+      "path": "reference",
+      "first": "Romans 8:28",
+      "evidence": "catalogued"
+    },
+    {
+      "query": "romans chapter 8 verse 28",
+      "kind": "voice-command",
+      "path": "reference",
+      "first": "Romans 8:28",
+      "evidence": "catalogued"
+    },
+    {
+      "query": "Juan 3:16",
+      "kind": "spanish",
+      "path": "reference",
+      "first": "John 3:16",
+      "evidence": "inferred"
+    },
+    {
+      "query": "Jean 3:16",
+      "kind": "french",
+      "path": "reference",
+      "first": "John 3:16",
+      "evidence": "inferred"
+    },
+    {
+      "query": "put off the old man",
+      "kind": "quotation",
+      "path": "shingle",
+      "first": "Colossians 3:9",
+      "evidence": "inferred"
+    },
+    {
+      "query": "for god so loved the world",
+      "kind": "quotation",
+      "path": "shingle",
+      "first": "John 3:16",
+      "evidence": "inferred"
+    },
+    {
+      "query": "creation of the world",
+      "kind": "paraphrase",
+      "path": "shingle",
+      "first": null,
+      "evidence": "inferred"
+    },
+    {
+      "query": "zzz qqq",
+      "kind": "non-scriptural",
+      "path": "none",
+      "first": null,
+      "evidence": "catalogued"
+    },
+    {
+      "query": "the quick brown fox",
+      "kind": "non-scriptural",
+      "path": "none",
+      "first": null,
+      "evidence": "catalogued"
+    },
+    {
+      "query": "",
+      "kind": "empty",
+      "path": "none",
+      "first": null,
+      "evidence": "catalogued"
+    }
+  ]
+}

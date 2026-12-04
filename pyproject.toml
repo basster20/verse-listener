@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vsl"
+version = "1.0.0"
+description = "VSL - offline Scripture presentation for churches (PySide6 + Qt Quick)"
+readme = "README.md"
+requires-python = "==3.13.*"
+license = { text = "Proprietary - all rights reserved; see LICENSE_STATUS.md" }
+dependencies = [
+    # Exact versions verified together on Windows 11 x64 with Python 3.13.7.
+    "PySide6-Essentials==6.12.0",
+    "PySide6-Addons==6.12.0",
+    "shiboken6==6.12.0",
+    "numpy==2.5.4",
+    "scipy==1.16.3",
+    "psutil==7.2.2",
+    "sounddevice==0.5.6",
+    "websockets==17.4",
+    # NDI output is a production feature; the binding ships the NDI runtime DLL.
+    "ndi-python==6.3.2.6",
+    # Query encoder runtime for the precomputed semantic Bible pack.
+    "onnxruntime==1.32.0",
+    "tokenizers==0.23.3",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.2.0",
+    "pyinstaller==6.16.0",
+]
+
+[project.scripts]
+vsl = "vsl.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

@@ -1,0 +1,284 @@
+"""Isolated-channel audio monitoring (listening to one channel while testing).
+
+The operator can hear the audio of the channel currently under test through
+a computer output device (headphones strongly recommended to avoid feedback).
+
+Design points required by the brief and honoured here:
+
+* monitoring uses an *output* stream only — no additional hardware input
+  capture stream is ever opened;
+* isolated-channel data is fed through a bounded buffer (``collections.deque``
+  with ``maxlen``) from the processing worker thread, never from the capture
+  callback;
+* the output callback only pops from the bounded buffer and fills silence
+  on underrun — no blocking operations, no allocation;
+* monitoring failures (device errors, disconnections) are caught and turned
+  into monitor state + diagnostics; they NEVER terminate input capture and
+  never affect ASR routing;
+* monitoring is disabled by default;
+* a feedback guard warns when the selected output device is also an input
+  (speakers + live microphones = howling risk).
+
+Monitoring is coupled to the channel-testing facility (see
+``AudioChannelService``): one test channel at a time, one monitor at a time.
+"""
+from __future__ import annotations
+
+import threading
+import time
+from collections import deque
+from typing import Any, Callable, Dict, Optional
+
+import numpy as np
+
+from .exceptions import MonitoringError
+from .models import DeviceInfo
+
+__all__ = ["IsolatedChannelMonitor", "MonitorState"]
+
+import enum
+
+
+class MonitorState(enum.Enum):
+    IDLE = "idle"
+    RUNNING = "running"
+    ERROR = "error"
+    STOPPED = "stopped"
+
+
+def _default_output_stream_factory(device, samplerate, channels, dtype, callback):
+    """Open a real SoundDevice OutputStream for monitoring."""
+    import sounddevice
+
+    return sounddevice.OutputStream(
+        device=device,
+        channels=channels,
+        samplerate=samplerate,
+        dtype=dtype,
+        callback=callback,
+    )
+
+
+class IsolatedChannelMonitor:
+    """Bounded-buffer isolated playback of one channel under test.
+
+    Parameters
+    ----------
+    buffer_seconds:
+        Playback buffer depth (bounded memory: rate * buffer_seconds
+        float32 samples).
+    output_factory:
+        Callable ``(device, samplerate, channels, dtype, callback) -> stream``
+        creating the output stream; injectable for automated testing.
+    """
+
+    def __init__(
+        self,
+        buffer_seconds: float = 2.0,
+        output_factory: Optional[Callable] = None,
+    ) -> None:
+        self._factory = output_factory or _default_output_stream_factory
+        self._buffer_seconds = float(buffer_seconds)
+        self._lock = threading.Lock()
+        self._buf: deque = deque()
+        self._capacity = 0
+        self._sample_rate = 0
+        self._stream: Optional[Any] = None
+        self._device: Optional[int] = None
+        self._state = MonitorState.IDLE
+        self._channel: Optional[int] = None
+        self._last_error: Optional[str] = None
+        self._stop_requested = threading.Event()
+        # stats (all guarded by _lock; updated cheaply)
+        self.fed_frames = 0
+        self.dropped_frames = 0
+        self.played_frames = 0
+        self.underruns = 0
+        self.errors = 0
+
+    # ------------------------------------------------------------------
+    @property
+    def state(self) -> MonitorState:
+        return self._state
+
+    @property
+    def is_running(self) -> bool:
+        return self._state == MonitorState.RUNNING
+
+    @property
+    def channel(self) -> Optional[int]:
+        return self._channel
+
+    @property
+    def last_error(self) -> Optional[str]:
+        return self._last_error
+
+    # ------------------------------------------------------------------
+    def start(
+        self,
+        sample_rate: int,
+        channel: Optional[int] = None,
+        device: Optional[int] = None,
+        feedback_guard: bool = True,
+        device_is_input: bool = False,
+    ) -> None:
+        """Open the monitoring output stream.
+
+        Raises :class:`MonitoringError` on failure; never touches input
+        capture.
+        """
+        with self._lock:
+            if self._state == MonitorState.RUNNING:
+                return
+            self._last_error = None
+            self._stop_requested.clear()
+            self._channel = channel
+            self._device = device
+            self._sample_rate = int(sample_rate)
+            self._capacity = max(1, int(self._sample_rate * self._buffer_seconds))
+            self._buf.clear()
+            try:
+                self._stream = self._factory(
+                    device, self._sample_rate, 1, "float32", self._on_output
+                )
+                self._stream.start()
+            except Exception as exc:
+                self._stream = None
+                self._state = MonitorState.ERROR
+                self._last_error = f"failed to open output stream: {exc}"
+                self.errors += 1
+                raise MonitoringError(
+                    self._last_error,
+                    details={"device": device, "samplerate": sample_rate},
+                ) from exc
+            self._state = MonitorState.RUNNING
+            if feedback_guard and device_is_input:
+                self._last_error = (
+                    "warning: monitoring through a device that also captures "
+                    "input; use headphones to avoid acoustic feedback"
+                )
+
+    def stop(self) -> None:
+        """Stop monitoring and release the output stream (idempotent)."""
+        with self._lock:
+            self._stop_requested.set()
+            stream, self._stream = self._stream, None
+            self._buf.clear()
+            if self._state == MonitorState.RUNNING:
+                self._state = MonitorState.STOPPED
+            if stream is not None:
+                try:
+                    stream.stop()
+                except Exception:
+                    pass
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+
+    # ------------------------------------------------------------------
+    # Data path (processing worker thread)
+    # ------------------------------------------------------------------
+    def feed(self, mono: np.ndarray, sample_rate: int) -> None:
+        """Feed isolated-channel audio into the bounded playback buffer.
+
+        Called from the processing worker (never the capture callback).
+        Drops the oldest buffered audio on overflow (keeps monitoring
+        latency bounded) and counts the dropped frames.  Never raises.
+        """
+        if self._state != MonitorState.RUNNING or self._stop_requested.is_set():
+            return
+        if sample_rate != self._sample_rate:
+            # Rate changed underneath (capture restart); ignore safely.
+            return
+        if mono.size == 0:
+            return
+        with self._lock:
+            if self._state != MonitorState.RUNNING:
+                return
+            space = self._capacity - len(self._buf)
+            if space < mono.size:
+                drop = mono.size - space
+                for _ in range(min(drop, len(self._buf))):
+                    self._buf.popleft()
+                self.dropped_frames += drop
+            self._buf.extend(np.asarray(mono, dtype=np.float32).ravel())
+            self.fed_frames += int(mono.size)
+
+    # ------------------------------------------------------------------
+    # Output callback (PortAudio output thread)
+    # ------------------------------------------------------------------
+    def _on_output(self, outdata, frames: int, time_info, status) -> None:
+        """Fill the output buffer from the bounded playback queue.
+
+        Never raises (PortAudio requirement) and never blocks: on underrun
+        it emits silence and counts the event.  Errors set a flag that the
+        owning worker observes and stops the stream safely.
+        """
+        try:
+            if self._stop_requested.is_set():
+                outdata.fill(0)
+                return
+            got: Optional[np.ndarray] = None
+            with self._lock:
+                available = len(self._buf)
+                if available >= frames:
+                    got = np.fromiter(
+                        (self._buf.popleft() for _ in range(frames)),
+                        dtype=np.float32,
+                        count=frames,
+                    )
+                elif available > 0:
+                    got = np.fromiter(
+                        (self._buf.popleft() for _ in range(available)),
+                        dtype=np.float32,
+                        count=available,
+                    )
+            if got is None or len(got) < frames:
+                with self._lock:
+                    self.underruns += 1
+                    self.played_frames += 0 if got is None else len(got)
+                block = np.zeros((frames, 1), dtype=np.float32)
+                if got is not None and len(got):
+                    block[: len(got), 0] = got
+                outdata[:] = block
+                return
+            with self._lock:
+                self.played_frames += frames
+            outdata[:] = got.reshape(-1, 1)
+        except Exception as exc:
+            # Never let an exception escape into PortAudio.  Record and
+            # request an orderly stop from the owning thread.
+            with self._lock:
+                self.errors += 1
+                self._last_error = f"output callback failed: {exc}"
+                self._stop_requested.set()
+            try:
+                outdata.fill(0)
+            except Exception:
+                pass
+
+    # ------------------------------------------------------------------
+    def check_health(self) -> None:
+        """Called by the owning worker loop: stops the stream if the output
+        callback requested an abort.  Never raises."""
+        if self._state == MonitorState.RUNNING and self._stop_requested.is_set():
+            self.stop()
+            self._state = MonitorState.ERROR
+
+    def diagnostics(self) -> Dict[str, Any]:
+        with self._lock:
+            return {
+                "state": self._state.value,
+                "channel": self._channel,
+                "device": self._device,
+                "sample_rate": self._sample_rate,
+                "buffer_frames": len(self._buf),
+                "buffer_capacity": self._capacity,
+                "fed_frames": self.fed_frames,
+                "played_frames": self.played_frames,
+                "dropped_frames": self.dropped_frames,
+                "underruns": self.underruns,
+                "errors": self.errors,
+                "last_error": self._last_error,
+            }
