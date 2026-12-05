@@ -8,15 +8,20 @@ The model, NeMo runtime, Bible, QML and assets are copied verbatim; the Inno
 Setup script packs this directory into one installer.
 """
 
+import os
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 
 ROOT = Path(SPECPATH).parent
 
+# A public build passes VSL_ASSETS_DIR pointing at a staged tree that contains
+# only the allowlisted Bible corpora; a development build uses assets/ as-is.
+ASSETS = Path(os.environ.get("VSL_ASSETS_DIR") or (ROOT / "assets"))
+
 datas = [
     (str(ROOT / "qml"), "qml"),
-    (str(ROOT / "assets"), "assets"),
+    (str(ASSETS), "assets"),
     (str(ROOT / "models"), "models"),
     (str(ROOT / "runtime"), "runtime"),
     (str(ROOT / "resources"), "resources"),

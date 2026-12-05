@@ -23,7 +23,7 @@ from vsl.asr.navigation_commands import parse_command as parse_navigation
 from vsl.asr.service import AsrService
 from vsl.asr.translation_commands import parse_command as parse_translation
 from vsl.retrieval import translations
-from vsl.retrieval.corpus import corpus
+from vsl.retrieval.corpus import available_translations, corpus
 
 ROOT = Path(__file__).resolve().parents[1]
 QML = ROOT / "qml"
@@ -105,7 +105,10 @@ def test_required_translations_and_languages_are_accounted_for():
     assert rows["kjv"]["status"] == "installed"
     assert rows["asv"]["status"] == "installed"
     assert rows["web"]["status"] == "importable"
-    assert rows["niv"]["status"] == "restricted"
+    # Recovered into the prototype in N-1.14.2 and published in V1.0.1 under
+    # the recorded publisher authorization.
+    assert rows["niv"]["status"] == "installed"
+    assert rows["niv"]["rights_status"] == "publisher-authorized-distribution"
     assert rows["yoruba"]["language"] == "Yoruba"
     assert rows["igbo"]["language"] == "Igbo"
     assert rows["hausa"]["language"] == "Hausa"
@@ -117,7 +120,10 @@ def test_unavailable_translation_is_explained_without_switching(qapp, data_dir: 
     controller = _controller(data_dir)
     _open(controller, "John", 3, "John.3.16")
     before = controller.presentation.reference
-    assert controller.setBibleTranslation("niv") is False
+    # NIV is bundled since N-1.14.2; the catalogue-only WEB corpus is still not
+    # installed, so it exercises the unavailable path.
+    assert "web" not in available_translations()
+    assert controller.setBibleTranslation("web") is False
     assert controller.workspace.bibleTranslation == "KJV"
     assert controller.presentation.reference == before
     assert "not installed" in controller.message.casefold()

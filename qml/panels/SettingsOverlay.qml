@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import "../components"
 
 /*
@@ -1253,16 +1254,18 @@ Item {
                                 description: "Imports a validated JSON corpus. A partial or malformed file is rejected before it can become active."
 
                                 AppButton {
-                                    label: "Install from file"
+                                    objectName: "installTranslationButton"
+                                    label: App.translationImportBusy ? "Validating…" : "Install from file"
                                     compact: true
                                     icon: "upload"
-                                    onClicked: App.installTranslation()
+                                    enabled: !App.translationImportBusy
+                                    onClicked: translationInstallDialog.open()
                                 }
                             }
 
                             SettingsRow {
                                 label: "Available translations"
-                                description: "KJV and ASV are public domain. OYCB, BIUO and BSRK are bundled under CC BY-SA 4.0. Copyrighted English editions remain listed but are never downloaded or packaged without written permission."
+                                description: "KJV and ASV are public domain. OYCB, BIUO and BSRK are bundled under CC BY-SA 4.0. ESV, NASB, NIV, NKJV and NLT are bundled in this prototype build for validation while clearance is handled separately; they are not part of a public release."
 
                                 StatusPill {
                                     text: App.workspace.bibleTranslationOptions.length + " installed"
@@ -1523,5 +1526,16 @@ Item {
     onPageChanged: {
         if (scroll.contentItem)
             scroll.contentItem.contentY = 0
+    }
+
+    // The installer's file chooser is the Qt Quick dialog, not a widget
+    // QFileDialog: VSL runs a QGuiApplication, so creating a QWidget aborts the
+    // process. ``selectedFile`` is a file URL and Python decodes it.
+    FileDialog {
+        id: translationInstallDialog
+        objectName: "translationInstallDialog"
+        title: "Install Bible translation"
+        nameFilters: ["Bible JSON (*.json)"]
+        onAccepted: App.installTranslationFromPath(selectedFile.toString())
     }
 }

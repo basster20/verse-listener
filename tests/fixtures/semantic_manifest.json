@@ -38,8 +38,9 @@
     "map": {
       "path": "mappings/dual_embeddinggemma_map.json",
       "present": true,
-      "bytes": 13016978,
-      "sha256": "46d29d4665be81c01c1a74dfd4feb5495938c2828a096170a4f64f77c26cb259"
+      "bytes": 3078838,
+      "sha256": "eb7ca835142edef6addb610e083a9acd5496af6525f9ba54a6bbe06e97e70c66"
     }
-  }
+  },
+  "note": "Captured 2026-11-23; map entry regenerated 2026-12-04 (N-1.14.3) because the installed dual map is the text-stripped build (31,078 ids/indices, no verse text). Row, dimension, matrix, model and tokenizer identities are unchanged and verified."
 }

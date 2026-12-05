@@ -12,10 +12,20 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def current_version() -> str:
+    source = (ROOT / "src" / "vsl" / "__init__.py").read_text(encoding="utf-8")
+    match = re.search(r'__version__\s*=\s*"([^"]+)"', source)
+    return match.group(1) if match else "0.0.0"
+
+
+VERSION = current_version()
 MODEL = ("models/nvidia/nemotron-speech-streaming-en-0.6b/"
          "ebe59e5a817142986528bbbee5dba8db7b38ed50/"
          "nemotron-speech-streaming-en-0.6b.q8_0.gguf")
@@ -24,11 +34,11 @@ GGUF_SHA256 = "d9a01898d2a611c8764e23a1c2f45e70bbd5a425dc4de93692ac951dd603812d"
 
 # name, category, relative path, version/revision, required, purpose
 COMPONENTS = [
-    ("VSL executable", "backend", "VSL.exe", "1.0.0", True, "Application entry point"),
-    ("Application backend", "backend", "_internal", "1.0.0", False, "Python runtime and modules (PyInstaller layout)"),
+    ("VSL executable", "backend", "VSL.exe", VERSION, True, "Application entry point"),
+    ("Application backend", "backend", "_internal", VERSION, False, "Python runtime and modules (PyInstaller layout)"),
     ("Qt runtime", "native", "PySide6", "6.12.0", False, "Qt 6 shared libraries and plugins"),
-    ("QML frontend", "frontend", "qml", "1.0.0", True, "Workspaces, panels, components"),
-    ("Application assets", "visuals", "assets", "1.0.0", True, "Fonts, backgrounds, icons, corpus"),
+    ("QML frontend", "frontend", "qml", VERSION, True, "Workspaces, panels, components"),
+    ("Application assets", "visuals", "assets", VERSION, True, "Fonts, backgrounds, icons, corpus"),
     ("Bible corpus", "bible", "assets/bible/kjv.json", "2026-11-27", True, "KJV licensed corpus"),
     ("Bible corpus checksums", "bible", "assets/bible/SHA256SUMS", "2026-11-27", True, "Corpus integrity"),
     ("Translation rights", "legal", "assets/bible/rights", "2026-11-27", True, "Licence notices for bundled translations"),
@@ -36,7 +46,7 @@ COMPONENTS = [
     ("Nemotron runtime", "asr", RUNTIME, "0.3.0", True, "NeMo-Speech.cpp server"),
     ("Model runtime manifest", "asr", "resources/model-runtime-manifest.json", "1", True, "Model/runtime pinning and checksums"),
     ("Semantic Bible pack", "semantic", "semantic", "", False, "Precomputed vector index + query encoder"),
-    ("Third-party notices", "legal", "THIRD_PARTY_NOTICES.md", "1.0.0", True, "Distribution attribution"),
+    ("Third-party notices", "legal", "THIRD_PARTY_NOTICES.md", VERSION, True, "Distribution attribution"),
 ]
 
 
@@ -109,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     manifest = {
         "schemaVersion": 1,
         "product": "VSL",
-        "version": "1.0.0",
+        "version": VERSION,
         "platform": "windows-x64",
         "dist": str(dist),
         "components": entries,

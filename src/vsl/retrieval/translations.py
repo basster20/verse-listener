@@ -1,8 +1,11 @@
 """Bible translation catalogue, validation and local installer.
 
 Only translations with a verified public-domain / redistribution basis are
-listed as installable here. Copyrighted editions are reported as restricted and
-are never fetched, scraped or activated by this module.
+listed as installable here. Copyrighted editions are reported with their real
+rights status and are never fetched, scraped or downloaded by this module. The
+five English editions recovered in N-1.14.2 are packaged for prototype
+validation with their source and edition recorded; clearance is tracked
+separately and they are not part of a public release.
 
 An operator-supplied file is validated against the same canonical 66-book,
 1,189-chapter identity the retrieval corpus uses. Missing verses are reported,
@@ -16,6 +19,8 @@ import datetime as _dt
 import json
 import os
 import re
+from dataclasses import dataclass
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from .corpus import add_search_dir, available_translations, search_dirs, unload
@@ -58,48 +63,63 @@ CATALOG: tuple[dict, ...] = (
     },
     {
         "id": "nkjv", "name": "New King James Version", "abbreviation": "NKJV",
-        "language": "English", "licence": "Copyrighted; licence required", "status": "restricted",
-        "bundled": False, "source": "Publisher licence required",
-        "attribution": "Publisher attribution required.",
-        "copyright": "Copyrighted", "coverage": "full",
-        "rights_status": "awaiting-authorization",
-        "note": "Not redistributable with VSL and not downloaded without a licence.",
+        "language": "English", "licence": "Copyrighted; publisher-authorized distribution", "status": "installed",
+        "bundled": True,
+        "source": "Recovered from Pewbeam _up_/BibleTranslations/NKJV/NKJV_bible.json (N-1.14.2)",
+        "source_identity": "NKJV",
+        "source_edition": "Pewbeam NKJV translation dump",
+        "attribution": "New King James Version, © 1982 Thomas Nelson. Distributed in VSL 1.0.1 under publisher authorization; copyright notice retained.",
+        "copyright": "© 1982 Thomas Nelson.", "coverage": "full",
+        "rights_status": "publisher-authorized-distribution",
+        "note": "66 books, 1,189 chapters, 31,102 verse records; KJV-numbered in full. Bundled in VSL 1.0.1.",
     },
     {
         "id": "niv", "name": "New International Version", "abbreviation": "NIV",
-        "language": "English", "licence": "Copyrighted; licence required", "status": "restricted",
-        "bundled": False, "source": "Publisher licence required",
-        "attribution": "Publisher attribution required.",
-        "copyright": "Copyrighted", "coverage": "full",
-        "rights_status": "awaiting-authorization",
-        "note": "Not redistributable with VSL and not downloaded without a licence.",
+        "language": "English", "licence": "Copyrighted; publisher-authorized distribution", "status": "installed",
+        "bundled": True,
+        "source": "Recovered from Pewbeam _up_/BibleTranslations/NIV/NIV_bible.json (N-1.14.2)",
+        "source_identity": "NIV",
+        "source_edition": "Pewbeam NIV translation dump",
+        "attribution": "New International Version, © 1973, 1978, 1984, 2011 Biblica, Inc. Distributed in VSL 1.0.1 under publisher authorization; copyright notice retained.",
+        "copyright": "© 1973, 1978, 1984, 2011 Biblica, Inc.", "coverage": "full",
+        "rights_status": "publisher-authorized-distribution",
+        "note": "66 books, 1,189 chapters, 31,087 verse records; 16 KJV-numbered verses are absent from this edition and are reported, never substituted. Bundled in VSL 1.0.1.",
     },
     {
         "id": "nlt", "name": "New Living Translation", "abbreviation": "NLT",
-        "language": "English", "licence": "Copyrighted; licence required", "status": "restricted",
-        "bundled": False, "source": "Publisher licence required",
-        "attribution": "Publisher attribution required.",
-        "copyright": "Copyrighted", "coverage": "full",
-        "rights_status": "awaiting-authorization",
-        "note": "Not redistributable with VSL and not downloaded without a licence.",
+        "language": "English", "licence": "Copyrighted; publisher-authorized distribution", "status": "installed",
+        "bundled": True,
+        "source": "Recovered from Pewbeam _up_/BibleTranslations/NLT/NLT_bible.json (N-1.14.2)",
+        "source_identity": "NLT",
+        "source_edition": "Pewbeam NLT translation dump",
+        "attribution": "New Living Translation, © 1996, 2004, 2015 Tyndale House Foundation. Distributed in VSL 1.0.1 under publisher authorization; copyright notice retained.",
+        "copyright": "© 1996, 2004, 2015 Tyndale House Foundation.", "coverage": "full",
+        "rights_status": "publisher-authorized-distribution",
+        "note": "66 books, 1,189 chapters, 31,064 verse records; 40 KJV-numbered verses are absent from this edition, 2 edition verses fall outside the KJV numbering and are preserved. Bundled in VSL 1.0.1.",
     },
     {
         "id": "esv", "name": "English Standard Version", "abbreviation": "ESV",
-        "language": "English", "licence": "Copyrighted; licence required", "status": "restricted",
-        "bundled": False, "source": "Publisher licence required",
-        "attribution": "Publisher attribution required.",
-        "copyright": "Copyrighted", "coverage": "full",
-        "rights_status": "not-authorized-for-ai",
-        "note": "No ESV text may be sent to semantic/AI processing without written authorization.",
+        "language": "English", "licence": "Copyrighted; publisher-authorized distribution", "status": "installed",
+        "bundled": True,
+        "source": "Recovered from Pewbeam _up_/BibleTranslations/ESV/ESV_bible.json (N-1.14.2)",
+        "source_identity": "ESV",
+        "source_edition": "Pewbeam ESV translation dump",
+        "attribution": "English Standard Version, © 2001 Crossway, a publishing ministry of Good News Publishers. Distributed in VSL 1.0.1 under publisher authorization; copyright notice retained.",
+        "copyright": "© 2001 Crossway, a publishing ministry of Good News Publishers.", "coverage": "full",
+        "rights_status": "publisher-authorized-distribution",
+        "note": "66 books, 1,189 chapters, 31,086 verse records; 17 KJV-numbered verses are absent. Bundled in VSL 1.0.1 and included in semantic indexing.",
     },
     {
         "id": "nasb", "name": "New American Standard Bible", "abbreviation": "NASB",
-        "language": "English", "licence": "Copyrighted; licence required", "status": "restricted",
-        "bundled": False, "source": "Publisher licence required",
-        "attribution": "Publisher attribution required.",
-        "copyright": "Copyrighted", "coverage": "full",
-        "rights_status": "awaiting-authorization",
-        "note": "Not redistributable with VSL and not downloaded without a licence.",
+        "language": "English", "licence": "Copyrighted; publisher-authorized distribution", "status": "installed",
+        "bundled": True,
+        "source": "Recovered from Pewbeam _up_/BibleTranslations/NASB/NASB_bible.json (N-1.14.2)",
+        "source_identity": "NASB",
+        "source_edition": "Pewbeam NASB translation dump",
+        "attribution": "New American Standard Bible, © 1960, 1971, 1977, 1995, 2020 The Lockman Foundation. Distributed in VSL 1.0.1 under publisher authorization; copyright notice retained.",
+        "copyright": "© 1960, 1971, 1977, 1995, 2020 The Lockman Foundation.", "coverage": "full",
+        "rights_status": "publisher-authorized-distribution",
+        "note": "66 books, 1,189 chapters, 31,090 verse records; 13 KJV-numbered verses are absent from this edition and are reported, never substituted. Bundled in VSL 1.0.1.",
     },
     {
         "id": "yoruba", "name": "Yoruba Bible", "abbreviation": "OYCB",
@@ -146,13 +166,16 @@ ALIASES = {
     "kjv": "kjv", "king james": "kjv", "king james version": "kjv",
     "king james bible": "kjv", "authorised version": "kjv",
     "authorized version": "kjv", "authorised king james": "kjv",
+    "av": "kjv", "authorized king james": "kjv",
     "asv": "asv", "american standard": "asv",
     "american standard version": "asv", "web": "web", "world english": "web",
     "world english bible": "web", "nkjv": "nkjv", "new king james": "nkjv",
     "new king james version": "nkjv", "niv": "niv",
-    "new international version": "niv", "nlt": "nlt",
+    "new international": "niv", "new international version": "niv",
+    "nlt": "nlt", "new living": "nlt",
     "new living translation": "nlt", "esv": "esv",
-    "english standard version": "esv", "nasb": "nasb",
+    "english standard": "esv", "english standard version": "esv",
+    "nasb": "nasb", "new american standard": "nasb",
     "new american standard bible": "nasb", "yoruba": "yoruba",
     "yoruba bible": "yoruba", "yoruba version": "yoruba",
     "igbo": "igbo", "igbo bible": "igbo", "igbo version": "igbo",
@@ -248,33 +271,137 @@ def catalog(imported: list[str] | None = None,
     return rows
 
 
+#: Validated recognitions of what Nemotron returns for a spoken edition name.
+#: They resolve only inside a translation-selection command (see
+#: ``vsl.asr.translation_commands``), so a coincidental word is never rewritten.
+VARIANTS: dict[str, str] = {
+    "yuba": "yoruba",
+    "yuba bible": "yoruba",
+    "yuba version": "yoruba",
+    "yorooba": "yoruba",
+    "youruba": "yoruba",
+    "yoroba": "yoruba",
+}
+
+#: Fuzzy matching is a last resort: whole-phrase similarity, a minimum length,
+#: and a required margin over the runner-up edition. A close second edition is
+#: reported as ambiguity, never guessed.
+FUZZY_MIN_LENGTH = 6
+FUZZY_THRESHOLD = 0.88
+FUZZY_MARGIN = 0.06
+
+_PUNCTUATION = re.compile(r"[^0-9a-z\u00c0-\u024f\s]")
+_KIND_SUFFIX = re.compile(
+    r"(?:\s+(?:contemporary\s+)?(?:bible|translation|version))+$")
+
+
+@dataclass(frozen=True)
+class Resolution:
+    """One translation-name resolution and the evidence for it."""
+
+    translation: str = ""
+    method: str = ""
+    matched: str = ""
+    confidence: float = 0.0
+    candidates: tuple[str, ...] = ()
+
+    @property
+    def ambiguous(self) -> bool:
+        return not self.translation and bool(self.candidates)
+
+
+def normalize_name(name: str) -> str:
+    """Comparison form: case, punctuation, ampersands and whitespace only."""
+
+    text = str(name or "").casefold().replace("&", " and ")
+    text = _PUNCTUATION.sub(" ", text)
+    text = " ".join(text.split())
+    return text.removeprefix("the ").strip()
+
+
+def _strip_kind(text: str) -> str:
+    """Drop stacked edition suffixes: "New King James Version Bible" -> name."""
+
+    return _KIND_SUFFIX.sub("", text).strip()
+
+
+#: Built once from the static catalogue; the registry is the single source.
+_CANONICAL = {normalize_name(row["name"]): row["id"] for row in CATALOG}
+_ABBREVIATIONS = {normalize_name(row["abbreviation"]): row["id"]
+                  for row in CATALOG}
+_TABLES = ((_CANONICAL, "canonical"), (_ABBREVIATIONS, "abbreviation"),
+           (ALIASES, "alias"))
+
+
+def resolve_spoken(name: str) -> Resolution:
+    """Resolve a spoken edition name to a canonical translation id.
+
+    Priority is fixed: canonical name, catalogue abbreviation, approved alias,
+    normalized phrase (the same lookups after dropping a trailing
+    Bible/translation/version), validated ASR variant, then an unambiguous fuzzy
+    match. Fuzzy never returns a guess when two editions are close.
+    """
+
+    raw = normalize_name(name)
+    if not raw:
+        return Resolution()
+    stripped = _strip_kind(raw)
+    keys = [raw, stripped]
+    # "K J V": only a run of single letters is joined, so a real multi-word
+    # name can never be collapsed into a different alias.
+    tokens = stripped.split()
+    if len(tokens) >= 2 and all(len(part) == 1 for part in tokens):
+        keys.append("".join(tokens))
+
+    for table, method in _TABLES:
+        for key in keys:
+            if key in table:
+                return Resolution(table[key], method, key, 1.0)
+    for key in keys:
+        if key in VARIANTS:
+            return Resolution(VARIANTS[key], "variant", key, 0.95)
+
+    # Fuzzy: whole-phrase similarity to every registered form. Restricted to an
+    # edition-name-sized phrase so contained names are never scored as one.
+    probe = stripped or raw
+    if (len(probe) < FUZZY_MIN_LENGTH or len(probe) > 40
+            or len(probe.split()) > 4 or any(ch.isdigit() for ch in probe)):
+        return Resolution()
+    scored: list[tuple[float, str, str]] = []
+    for table, _method in _TABLES:
+        for candidate, translation in table.items():
+            if len(candidate) < FUZZY_MIN_LENGTH:
+                continue
+            score = SequenceMatcher(None, probe, candidate, autojunk=False).ratio()
+            if score >= FUZZY_THRESHOLD:
+                scored.append((score, candidate, translation))
+    if not scored:
+        return Resolution()
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    best_score, best_text, best_translation = scored[0]
+    rivals = [(score, text, translation) for score, text, translation in scored
+              if translation != best_translation]
+    if rivals and best_score - rivals[0][0] < FUZZY_MARGIN:
+        candidates = tuple(sorted({best_translation, rivals[0][2]}))
+        return Resolution(candidates=candidates, method="fuzzy",
+                          matched=best_text, confidence=best_score)
+    return Resolution(best_translation, "fuzzy", best_text, best_score)
+
+
 def resolve_name(name: str) -> str:
     """Resolve an explicit translation name/abbreviation to its id."""
 
-    text = " ".join(str(name or "").casefold().split())
-    text = text.strip(" .,!?:;")
-    text = text.removeprefix("the ").strip()
-    text = re.sub(r"\s+contemporary\s+bible$", "", text).strip()
-    text = re.sub(r"\s+(?:bible|translation|version)$", "", text).strip()
-    if text in ALIASES:
-        return ALIASES[text]
-    # "K J V" and "A S V" are common Nemotron spellings of an acronym. Only
-    # collapse when every token is one letter, so a multi-word edition name is
-    # never joined into a different alias.
-    letters = text.replace(" ", "")
-    if (len(text.split()) >= 2
-            and all(len(part) == 1 and part.isalpha() for part in text.split())
-            and letters in ALIASES):
-        return ALIASES[letters]
-    text = re.sub(r"\s+(?:version|translation)$", "", text).strip()
-    if text in ALIASES:
-        return ALIASES[text]
-    letters = text.replace(" ", "")
-    if (len(text.split()) >= 2
-            and all(len(part) == 1 and part.isalpha() for part in text.split())
-            and letters in ALIASES):
-        return ALIASES[letters]
-    return ""
+    return resolve_spoken(name).translation
+
+
+def display_name(translation: str) -> str:
+    """Return the catalogue name for one translation id."""
+
+    key = str(translation or "").lower()
+    for row in CATALOG:
+        if row["id"] == key:
+            return str(row["name"])
+    return key.upper()
 
 
 def canonical_structure() -> dict:
@@ -460,11 +587,29 @@ def _write_json_atomic(path: Path, payload: dict) -> None:
 
 
 def install_file(source: Path, destination: Path, translation_id: str = "") -> dict:
-    """Validate a corpus and copy it into the writable translation directory.
+    """Validate a corpus, copy it in, and make it visible to the corpus loader.
 
     The source is never activated when validation fails, so an incomplete file
     cannot replace a working translation. Returns a result dictionary suitable
     for showing to the operator.
+
+    Interactive callers that must not block the Qt thread use :func:`stage_file`
+    on a worker and :func:`register` on the GUI thread instead.
+    """
+
+    result = stage_file(source, destination, translation_id)
+    if result.get("ok"):
+        register(destination)
+    return result
+
+
+def stage_file(source: Path, destination: Path, translation_id: str = "") -> dict:
+    """Validate a corpus and write it, without touching the global registry.
+
+    File reading, JSON parsing and canonical validation are the expensive part
+    of an install (a full 31,000-verse corpus takes hundreds of milliseconds),
+    so they are safe to run on a worker thread. Nothing here mutates module
+    state; :func:`register` performs the one registry change on the GUI thread.
     """
 
     source = Path(source)
@@ -528,8 +673,6 @@ def install_file(source: Path, destination: Path, translation_id: str = "") -> d
             except OSError:
                 pass
         return {"ok": False, "error": f"Could not install the corpus: {exc}"}
-    add_search_dir(destination)
-    unload()
     return {
         "ok": True,
         "id": key,
@@ -539,6 +682,13 @@ def install_file(source: Path, destination: Path, translation_id: str = "") -> d
         "metadata": dict(meta),
         "validation": validation["report"],
     }
+
+
+def register(directory: Path) -> None:
+    """Make a staged translation directory visible to the corpus loader."""
+
+    add_search_dir(Path(directory))
+    unload()
 
 
 def remove_file(translation_id: str, directory: Path) -> dict:

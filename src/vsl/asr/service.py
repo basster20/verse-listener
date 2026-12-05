@@ -831,12 +831,20 @@ class AsrService(QObject):
         # Translation names and explicit selection sentences are handled before
         # custom commands by the production transcript path.  Rejecting them at
         # creation prevents a row that can be displayed but never executed.
-        if translation_commands.parse_command(
-                row["phrase"], self._installed_translations()) is not None:
-            self._custom_command_error = (
-                "That phrase is reserved by a built-in translation command")
-            self.changed.emit()
-            return False
+        # A custom switch to the *same* edition the built-in grammar resolves is
+        # not a conflict: whichever path wins, the operator gets that edition.
+        builtin_translation = translation_commands.parse_command(
+            row["phrase"], self._installed_translations())
+        if builtin_translation is not None:
+            same_edition = (
+                row["action"] == "switch_translation"
+                and builtin_translation.translation
+                and builtin_translation.translation == row["translation"].lower())
+            if not same_edition:
+                self._custom_command_error = (
+                    "That phrase is reserved by a built-in translation command")
+                self.changed.emit()
+                return False
         if row["action"] == "switch_translation":
             installed = self._installed_translations()
             if installed and row["translation"].lower() not in installed:
@@ -1256,7 +1264,7 @@ class AsrService(QObject):
                     fullText=stable.full_text,
                 )
                 self._emit_follow_partial(event, stable)
-                self._handle_partial_voice(event, stable)
+                self._handle_partial_voice(event, stable, navigation_generation)
         if event.final:
             self._diag(
                 "final_transcript_received",
@@ -1328,8 +1336,20 @@ class AsrService(QObject):
             if self._voice_commands_enabled:
                 translation_command = translation_commands.parse_command(
                     event.text, installed)
-                natural_reference = navigation_commands.parse_natural_reference(
-                    event.reference_text or event.text)
+                # "Switch to Yoruba and open John 3:16": the selection owns the
+                # first half; only the remainder is a reference. Parsing it
+                # before retrieval is what makes the new edition authoritative.
+                if (translation_command is not None
+                        and translation_command.remainder):
+                    event = replace(event,
+                                    reference_text=translation_command.remainder)
+                    natural_reference = (navigation_commands.parse_command(
+                        translation_command.remainder)
+                        or navigation_commands.parse_natural_reference(
+                            translation_command.remainder))
+                else:
+                    natural_reference = navigation_commands.parse_natural_reference(
+                        event.reference_text or event.text)
                 self._record_parse_decisions(
                     event, installed, translation_command, natural_reference)
             else:
@@ -1387,6 +1407,7 @@ class AsrService(QObject):
                 translation_dict = translation_command.as_dict()
                 translation_dict["correlationId"] = (
                     f"{event.session_id}:{event.utterance_id}")
+                translation_dict["navigationGeneration"] = navigation_generation
                 navigation_dict = (natural_reference.as_dict()
                                    if natural_reference is not None else None)
                 if navigation_dict is not None:
@@ -1794,8 +1815,16 @@ class AsrService(QObject):
                 "translation_parse_decision", correlation_id=correlation,
                 utterance_id=event.utterance_id, revision=event.revision,
                 mode="final", accepted=True,
+                ambiguous=bool(getattr(translation_command, "ambiguous", False)),
                 translation=str(getattr(translation_command, "translation", "") or ""),
                 selectionMode=str(getattr(translation_command, "mode", "") or ""),
+                resolutionMethod=str(getattr(translation_command, "method", "") or ""),
+                alias=str(getattr(translation_command, "alias", "") or ""),
+                confidence=round(float(getattr(translation_command,
+                                              "confidence", 1.0) or 0.0), 3),
+                candidates=list(getattr(translation_command, "candidates", ()) or ()),
+                remainderChars=len(str(getattr(translation_command,
+                                               "remainder", "") or "")),
                 installed=bool(getattr(translation_command, "installed", False)),
                 commandsDisabled=commands_disabled, textChars=len(phrase),
             )
@@ -1872,7 +1901,8 @@ class AsrService(QObject):
         except Exception:  # noqa: BLE001 - Follow failure must not stop ASR
             log.exception("stable-partial Follow callback failed")
 
-    def _handle_partial_voice(self, event, stable) -> None:
+    def _handle_partial_voice(self, event, stable,
+                              navigation_generation=None) -> None:
         """Allow only a fully stable standalone translation alias here.
 
         A natural reference is deliberately final-only: a stable prefix such as
@@ -1880,6 +1910,10 @@ class AsrService(QObject):
         translation alias is safe only when the *entire current hypothesis* is
         exactly that alias and the stable prefix covers it; the first suffix
         ("ASV has...") therefore cannot switch an edition.
+
+        The command carries the same navigation-generation stamp as a final: a
+        partial recognised before a newer manual selection must not change the
+        edition when it is delivered afterwards.
         """
 
         if (not self._voice_commands_enabled
@@ -1895,8 +1929,12 @@ class AsrService(QObject):
         if (command is None or command.mode != "standalone"
                 or not command.installed):
             return
+        payload = command.as_dict()
+        payload["navigationGeneration"] = (
+            navigation_generation if navigation_generation is not None
+            else self._navigation_generation_value())
         try:
-            handled = bool(self._on_translation_command(command.as_dict()))
+            handled = bool(self._on_translation_command(payload))
         except Exception:  # noqa: BLE001 - callback reports its own failure
             handled = False
         if handled:

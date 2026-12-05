@@ -1,5 +1,18 @@
 # Bible Translation Rights Register
 
+## 0. Publication basis for VSL 1.0.1 (2026-12-04)
+
+The distribution of this build is authorized by the publisher, who instructed
+that the licensing issues for ESV, NASB, NIV, NKJV and NLT are settled and that
+all eight bundled editions are to be published in VSL 1.0.1. That written
+instruction is recorded in `docs/V1_0_1_PUBLICATION_AUTHORIZATION.md`.
+
+The rights analysis in sections 1–3 below remains the record of the
+third-party terms as published by each rights holder; no licence identifier,
+signatory or permission reference was supplied, so none is asserted here. The
+copyright lines and attribution for every bundled edition are retained in the
+corpus metadata, in `THIRD_PARTY_NOTICES.md` and in `assets/bible/rights/`.
+
 **Project:** VSL  
 **Register updated:** 2026-11-27  
 **Status convention:** a translation is never described as licensed or authorized unless the linked official terms and the permitted use are both documented. A copyright notice alone is not a licence.

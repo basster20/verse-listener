@@ -25,6 +25,15 @@ STAGES = (
 
 READY_TIMEOUT_S = 150.0
 
+#: The explicit startup phases QML shows.  They are derived from real runtime
+#: progress, never from elapsed time: ``READY`` is only published after the
+#: streaming server acknowledged a realtime session.
+PHASE_STARTING = "STARTING"
+PHASE_LOADING_MODEL = "LOADING_MODEL"
+PHASE_INITIALIZING_STREAMING = "INITIALIZING_STREAMING"
+PHASE_READY = "READY"
+PHASE_FAILED = "FAILED"
+
 
 class AsrStartup(QObject):
     """One model load per application session, with truthful stage state."""
@@ -43,6 +52,11 @@ class AsrStartup(QObject):
         self._progress = -1
         self._started_at = 0.0
         self._elapsed_ms = 0
+        #: Measured startup marks in milliseconds from AsrStartup.start().
+        #: They are observations of the real runtime, not estimates.
+        self._marks: dict[str, int] = {}
+        self._timeline: dict[str, int] = {}
+        self._overlay_hidden_ms = -1
         self._thread: threading.Thread | None = None
         self._retry_pending = False
         self._stop = threading.Event()
@@ -67,6 +81,29 @@ class AsrStartup(QObject):
     @Property(bool, notify=changed)
     def failed(self) -> bool:
         return self._failed
+
+    @Property(str, notify=changed)
+    def state(self) -> str:
+        """The explicit startup phase, derived from real runtime progress."""
+
+        if self._failed:
+            return PHASE_FAILED
+        if self._ready:
+            return PHASE_READY
+        if self._stage >= 2:
+            return PHASE_INITIALIZING_STREAMING
+        if self._stage >= 1:
+            return PHASE_LOADING_MODEL
+        return PHASE_STARTING
+
+    @Property(dict, notify=changed)
+    def timeline(self) -> dict:
+        """Measured marks; ``overlayHiddenMs`` is filled by QML when it closes."""
+
+        marks = dict(self._timeline)
+        if self._overlay_hidden_ms >= 0:
+            marks["overlayHiddenMs"] = self._overlay_hidden_ms
+        return marks
 
     @Property(int, notify=changed)
     def stage(self) -> int:
@@ -127,6 +164,16 @@ class AsrStartup(QObject):
         self.changed.emit()
 
     @Slot()
+    def markOverlayHidden(self) -> None:
+        """Record when the loading surface actually finished fading out."""
+
+        if not self._ready or self._overlay_hidden_ms >= 0 or self._started_at <= 0:
+            return
+        self._overlay_hidden_ms = int((time.monotonic() - self._started_at) * 1000)
+        log.info("startup mark overlayHiddenMs=%s", self._overlay_hidden_ms)
+        self.changed.emit()
+
+    @Slot()
     def start(self) -> None:
         if self._ready:
             return
@@ -140,6 +187,9 @@ class AsrStartup(QObject):
         self._progress = -1
         self._started_at = time.monotonic()
         self._elapsed_ms = 0
+        self._marks = {}
+        self._timeline = {}
+        self._overlay_hidden_ms = -1
         self._stop = threading.Event()
         with self._live_lock:
             self._live_progress = -1
@@ -190,8 +240,19 @@ class AsrStartup(QObject):
 
     # --------------------------------------------------------------- worker
 
+    def _mark(self, name: str) -> None:
+        """Record one measured startup milestone, in ms from ``start()``."""
+
+        if self._started_at <= 0:
+            return
+        value = int((time.monotonic() - self._started_at) * 1000)
+        self._marks[name] = value
+        log.info("startup mark %s=%sms", name, value)
+
     def _publish(self, **values) -> None:
         values.setdefault("elapsedMs", int((time.monotonic() - self._started_at) * 1000))
+        if self._marks:
+            values.setdefault("timeline", dict(self._marks))
         if "detail" in values or "progress" in values:
             with self._live_lock:
                 if "progress" in values:
@@ -229,6 +290,7 @@ class AsrStartup(QObject):
             nemo_asr.verify_installation(
                 lambda fraction, note: self._set_live_progress(fraction, note)
             )
+            self._mark("resourcesMs")
             if stop.is_set():
                 return
             self._publish(
@@ -236,6 +298,7 @@ class AsrStartup(QObject):
                 detail="Loading the model into memory", progress=-1,
             )
             nemo_asr.ensure_server(timeout=READY_TIMEOUT_S, cancel_event=stop)
+            self._mark("modelLoadedMs")
             if stop.is_set():
                 return
             self._publish(
@@ -243,8 +306,10 @@ class AsrStartup(QObject):
                 detail="Opening the streaming context", progress=-1,
             )
             nemo_asr.probe_streaming_context(timeout=20.0)
+            self._mark("streamingReadyMs")
             if stop.is_set():
                 return
+            self._mark("readyMs")
             log.info("speech startup ready")
             self._publish(
                 active=False, failed=False, ready=True, stage=len(STAGES),
@@ -274,12 +339,13 @@ class AsrStartup(QObject):
             self._poll.stop()
         for name in (
             "_active", "_failed", "_ready", "_stage", "_detail", "_error",
-            "_progress", "_elapsed_ms",
+            "_progress", "_elapsed_ms", "_timeline",
         ):
             key = {
                 "_active": "active", "_failed": "failed", "_ready": "ready",
                 "_stage": "stage", "_detail": "detail", "_error": "error",
                 "_progress": "progress", "_elapsed_ms": "elapsedMs",
+                "_timeline": "timeline",
             }[name]
             if key in values:
                 setattr(self, name, values[key])

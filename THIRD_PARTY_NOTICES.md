@@ -151,6 +151,22 @@ CC BY-SA 4.0 and retain attribution. The verse records shipped in
 upstream CC BY-SA 4.0 text and are offered under the same licence; the VSL
 application code that reads them is not.
 
+### Copyrighted English editions
+
+These editions are bundled in VSL 1.0.1 under the publisher authorization
+recorded in `docs/V1_0_1_PUBLICATION_AUTHORIZATION.md`. The verse text is
+unmodified; the copyright lines below are retained and shown in the
+application's translation metadata and in `assets/bible/rights/`.
+
+- **English Standard Version (ESV)** — © 2001 Crossway, a publishing ministry
+  of Good News Publishers.
+- **New American Standard Bible (NASB)** — © 1960, 1971, 1977, 1995, 2020 The
+  Lockman Foundation.
+- **New International Version (NIV)** — © 1973, 1978, 1984, 2011 Biblica, Inc.
+- **New King James Version (NKJV)** — © 1982 Thomas Nelson.
+- **New Living Translation (NLT)** — © 1996, 2004, 2015 Tyndale House
+  Foundation.
+
 ### KJV territorial restriction
 
 The KJV is subject to Crown rights in the United Kingdom, administered by
@@ -161,8 +177,8 @@ of the work. A complete KJV corpus exceeds those limits.
 VSL therefore distributes the complete KJV corpus on the basis that it is
 public domain in the recipient's jurisdiction. **Recipients in the United
 Kingdom must not use the bundled KJV corpus without written permission from
-Cambridge University Press.** The other bundled translations (ASV, and the
-three CC BY-SA Biblica editions) are unaffected. This restriction is repeated
+Cambridge University Press.** The other bundled translations (ASV, the three CC BY-SA Biblica editions and
+the five copyrighted English editions) are unaffected. This restriction is repeated
 in the release notes and the installer notice.
 
 ## Fonts

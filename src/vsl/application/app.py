@@ -11,13 +11,14 @@ surfaced with accessors.
 
 from __future__ import annotations
 
+import logging
 import sys
+import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot, qVersion
+from PySide6.QtCore import Property, QObject, QTimer, QUrl, Qt, Signal, Slot, qVersion
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QFileDialog
 
 from .. import __version__
 from ..asr.coordinator import StreamingRetrievalCoordinator
@@ -52,12 +53,16 @@ from .startup_screen import StartupScreen
 from .ui_state import UiState
 from .workspace import WorkspaceState
 
+log = logging.getLogger(__name__)
+
 
 class AppController(QObject):
     """Wires the services and exposes operator actions to QML."""
 
     messageChanged = Signal()
     environmentChanged = Signal()
+    translationInstallChanged = Signal()
+    _translationInstallFinished = Signal(dict)
     diagnosticsChanged = Signal()
 
     def __init__(
@@ -165,6 +170,12 @@ class AppController(QObject):
         # operator closes the window (or a tool calls application.quit()).
         self._shutdown = ShutdownCoordinator(self, self)
         self._message = ""
+        # Translation import: validated off the GUI thread, registered on it.
+        self._translation_import_busy = False
+        self._translation_import_thread: threading.Thread | None = None
+        self._translationInstallFinished.connect(
+            self._on_translation_installed, Qt.ConnectionType.QueuedConnection
+        )
         self._startup_ns = time.perf_counter_ns()
         # Semantic presentation stability: an accepted automatic result stays on
         # air for a fixed interval before another automatic result may replace
@@ -802,22 +813,70 @@ class AppController(QObject):
 
     # ---------------------------------------------------------- translations
 
-    @Slot(result=dict)
-    def installTranslation(self) -> dict:
-        """Validate and install an operator-supplied public-domain corpus."""
+    @Property(bool, notify=translationInstallChanged)
+    def translationImportBusy(self) -> bool:
+        """A corpus is being validated; the import action is unavailable."""
 
-        path, _ = QFileDialog.getOpenFileName(
-            None, "Install Bible translation", str(Path.home()), "Bible JSON (*.json)")
-        if not path:
-            return {"ok": False, "cancelled": True}
-        result = translations.install_file(Path(path), self._translation_dir)
+        return self._translation_import_busy
+
+    @Slot(str)
+    def installTranslationFromPath(self, path: str) -> None:
+        """Install the corpus the QML file dialog returned.
+
+        The file chooser lives in QML (``QtQuick.Dialogs``).  A widget
+        ``QFileDialog`` cannot be used here: VSL runs a ``QGuiApplication``, and
+        constructing a QWidget aborts the process (``QWidget: Cannot create a
+        QWidget without QApplication``) — that was the Install-from-file crash.
+
+        Reading, parsing and canonical validation of a 4-5 MB corpus run on a
+        worker thread; the result returns through a queued signal so the GUI
+        thread only performs the registry change and the list refresh.
+        """
+
+        text = str(path or "").strip()
+        if not text:
+            return
+        local = QUrl(text).toLocalFile() or text
+        source = Path(local)
+        if self._translation_import_busy:
+            self.notify("A translation import is already running")
+            return
+        self._translation_import_busy = True
+        self.translationInstallChanged.emit()
+        self.notify(f"Validating {source.name} …")
+        self._translation_import_thread = threading.Thread(
+            target=self._run_translation_import,
+            args=(source,),
+            name="vsl-translation-import",
+            daemon=True,
+        )
+        self._translation_import_thread.start()
+
+    def _run_translation_import(self, source: Path) -> None:
+        """Worker thread: validate and stage the file, never raise to QML."""
+
+        try:
+            result = translations.stage_file(source, self._translation_dir)
+        except Exception as exc:  # noqa: BLE001 - reported, never fatal
+            log.exception("translation import failed")
+            result = {"ok": False,
+                      "error": f"Translation import failed: {exc}"}
+        self._translationInstallFinished.emit(dict(result))
+
+    @Slot(dict)
+    def _on_translation_installed(self, result: dict) -> None:
+        self._translation_import_busy = False
+        self._translation_import_thread = None
+        self.translationInstallChanged.emit()
         if result.get("ok"):
+            translations.register(self._translation_dir)
             self._workspace.refreshTranslations()
             self.notify(f"Installed {str(result.get('id', '')).upper()} · "
-                        f"{result.get('verses', 0):,} verses")
+                        f"{int(result.get('verses', 0)):,} verses")
+        elif result.get("cancelled"):
+            return
         else:
             self.notify(str(result.get("error") or "Translation install failed"))
-        return result
 
     @Slot(str, result=bool)
     def removeTranslation(self, translation: str) -> bool:
@@ -843,6 +902,9 @@ class AppController(QObject):
             if notice:
                 self.notify(notice)
             return False
+        # An operator-driven edition change is authoritative over any ASR final
+        # that was already queued when it happened.
+        self._navigation_generation += 1
         if reference:
             row = self._workspace.bibleRowForReference(reference)
             if row:
@@ -874,20 +936,31 @@ class AppController(QObject):
         correlation = str(payload.get("correlationId") or "")
         if correlation:
             self._diagnostic_correlation = correlation
+        before = str(self._workspace.bibleTranslation or "").lower()
         try:
             handled = self._execute_translation_selection(
                 payload, present_current=present_current)
         finally:
             self._diagnostic_correlation = previous
+        after = str(self._workspace.bibleTranslation or "").lower()
         if correlation and self._diagnostics.enabled:
             try:
                 self._diagnostics.record(
                     "translation_selection_result", correlation_id=correlation,
                     mode="final", accepted=bool(handled),
+                    ambiguous=bool(payload.get("ambiguous")),
                     translation=str(payload.get("translation") or ""),
                     requested=str(payload.get("requested") or ""),
                     installed=bool(payload.get("installed")),
-                    reason="applied" if handled else "not applied",
+                    resolutionMethod=str(payload.get("method") or ""),
+                    alias=str(payload.get("alias") or ""),
+                    confidence=payload.get("confidence"),
+                    translationBefore=before, translationAfter=after,
+                    presentationTranslation=str(
+                        self._presentation.translation or "").lower(),
+                    reference=str(self._presentation.reference or ""),
+                    reason=("already active" if handled and before == after
+                            else "applied" if handled else "not applied"),
                 )
             except Exception:  # noqa: BLE001
                 pass
@@ -906,13 +979,31 @@ class AppController(QObject):
         requested = str((command or {}).get("requested") or key)
         if not key:
             return False
+        generation = (command or {}).get("navigationGeneration")
+        if generation is not None:
+            try:
+                stale = int(generation) != int(self._navigation_generation)
+            except (TypeError, ValueError):
+                stale = True
+            if stale:
+                # A final queued before a newer manual action must not change
+                # the edition. Consume it so the same text is not retrieved.
+                self.notify("Voice translation ignored: a newer operator action "
+                            "is authoritative")
+                return True
+        display = translations.display_name(key)
         if not command.get("installed"):
-            self.notify(f"{requested.strip().upper()} is not installed. "
+            self.notify(f"{display} is not installed. "
                         "Open Settings → Language to install an authorised translation.")
             return False
+        if key == str(self._workspace.bibleTranslation or "").lower():
+            # The requested edition is already active: do not re-present or
+            # repeat the switch confirmation on every mention.
+            self.notify(f"Already using {display}")
+            return True
         reference = str(self._presentation.reference or "")
         if not self._workspace.setBibleTranslation(key):
-            self.notify(f"Could not switch to {requested}")
+            self.notify(f"Could not switch to {display}")
             return False
         # Refresh Follow's translation-dependent model without discarding its
         # canonical cursor or announced range.
@@ -924,25 +1015,38 @@ class AppController(QObject):
         if row:
             self._present_row(row, PresentationOrigin.MANUAL,
                               manual_override=False)
-            self.notify(f"Switched to {key.upper()} · {reference}")
+            self.notify(f"{display} selected" + (f" · {reference}" if reference else ""))
         else:
-            self.notify(f"Switched to {key.upper()}; {reference or 'the current reference'} "
+            self.notify(f"{display} selected; {reference or 'the current reference'} "
                         "is not present in this translation")
         return True
 
     def _on_translation_command(self, command: dict) -> bool:
         """Handle one explicit final voice command; never run a retrieval."""
 
+        if (command or {}).get("ambiguous"):
+            # Two editions matched closely enough that guessing would be unsafe.
+            # Ask through the existing message channel and change nothing.
+            self.notify(self._translation_clarification(command))
+            return True
         key = str((command or {}).get("translation") or "")
-        requested = str((command or {}).get("requested") or key)
         if key and not (command or {}).get("installed"):
             # The request was understood and consumed even though the edition
             # is unavailable.  The existing product behavior (and tests) keep
             # this as handled; it must not fall through to retrieval.
-            self.notify(f"{requested.strip().upper()} is not installed. "
+            self.notify(f"{translations.display_name(key)} is not installed. "
                         "Open Settings → Language to install an authorised translation.")
             return True
         return self._apply_translation_selection(command, present_current=True)
+
+    def _translation_clarification(self, command: dict) -> str:
+        """Ask which edition was meant instead of selecting one arbitrarily."""
+
+        names = [translations.display_name(str(key))
+                 for key in ((command or {}).get("candidates") or ())]
+        if len(names) >= 2:
+            return f"Did you mean {names[0]} or {names[1]}?"
+        return "Which translation would you like to use?"
 
     def _on_voice_action(self, action: dict) -> bool:
         """Apply one coordinated reference-plus-translation utterance once.
@@ -959,6 +1063,11 @@ class AppController(QObject):
         navigation = payload.get("navigation") or None
         if translation is None and navigation is None:
             return False
+        if (translation or {}).get("ambiguous"):
+            # Ask about the edition before moving anywhere; a reference spoken
+            # alongside an unclear name must not be retrieved from the old one.
+            self.notify(self._translation_clarification(translation))
+            return True
         if translation is None:
             return bool(self._on_navigation_command(navigation))
         reference = str(self._presentation.reference or "")

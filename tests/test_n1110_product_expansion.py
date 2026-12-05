@@ -127,7 +127,11 @@ def test_two_public_domain_translations_are_available():
     rows = {row["id"]: row for row in translations.catalog()}
     assert rows["kjv"]["licence"] == "Public domain"
     assert "Public domain" in rows["asv"]["licence"]
-    assert rows["niv"]["status"] == "restricted"
+    # N-1.14.2 recovered the English editions into the prototype; V1.0.1
+    # publishes them under the publisher authorization recorded in
+    # docs/V1_0_1_PUBLICATION_AUTHORIZATION.md.
+    assert rows["niv"]["status"] == "installed"
+    assert rows["niv"]["rights_status"] == "publisher-authorized-distribution"
 
 
 def test_switching_translation_preserves_book_chapter_and_verse(qapp, data_dir: Path):

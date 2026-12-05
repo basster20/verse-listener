@@ -212,7 +212,17 @@ def test_spoken_variants_resolve_with_their_own_provenance(variant):
     reference = parse_reference(f"{variant} 2:4")
     assert reference is not None, variant
     assert reference.book == book
-    assert reference.alias_provenance == "adaptation:nigerian-spoken"
+    # The catalogue alias table is authoritative and outranks the VSL adaptation
+    # layer (see test_catalogued_recognition_keeps_precedence). One spelling,
+    # "abakuk", is catalogued as "Abakuk" as well as declared as an adaptation;
+    # that spelling must keep its catalogued provenance, and the adaptation must
+    # still name the same book rather than relabel catalogued evidence.
+    catalogued = book_names.aliases().get(variant)
+    if catalogued is not None:
+        assert catalogued.canonical_id == book, variant
+        assert reference.alias_provenance == "catalog:table", variant
+    else:
+        assert reference.alias_provenance == "adaptation:nigerian-spoken", variant
     assert reference.recognised_alias == variant
 
 
@@ -335,10 +345,18 @@ def test_the_alias_layer_does_not_disturb_the_quotation_paths():
 
 
 def test_engine_reports_an_adaptation_as_an_adaptation():
-    result = RetrievalEngine().search("Abakuk 2:4")
+    # "Matíu"-style forms are adaptation-only (not in the alias catalogue).
+    result = RetrievalEngine().search("Matiu 5:1")
     assert result["ok"] is True
-    assert result["candidates"][0]["id"] == "Habakkuk.2.4"
+    assert result["candidates"][0]["id"] == "Matthew.5.1"
     assert result["evidence"]["aliasProvenance"] == "adaptation:nigerian-spoken"
+
+    # The one spellings the catalogue shares with the adaptations keep the
+    # catalogued provenance; the book is unchanged.
+    catalogued = RetrievalEngine().search("Abakuk 2:4")
+    assert catalogued["ok"] is True
+    assert catalogued["candidates"][0]["id"] == "Habakkuk.2.4"
+    assert catalogued["evidence"]["aliasProvenance"] == "catalog:table"
 
 
 # ----------------------------------------------------------- provenance audit

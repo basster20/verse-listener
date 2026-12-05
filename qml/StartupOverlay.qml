@@ -39,6 +39,10 @@ Item {
 
     Behavior on opacity { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
 
+    // Measured, not estimated: the loading surface reports when it has actually
+    // faded out after a real READY, so startup timing is observable.
+    onOpacityChanged: if (opacity === 0) App.startup.markOverlayHidden()
+
     // The fallback is a finished VSL surface, not a debug colour.  It stays
     // visible while a selected wallpaper decodes and if no valid image exists.
     Rectangle {
@@ -348,7 +352,8 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: App.startup.failed
                 ? "Startup needs attention"
-                : (App.startup.ready ? "Ready" : "Opening VSL")
+                : (App.startup.ready ? "Ready"
+                    : (App.startup.detail !== "" ? App.startup.detail : "Opening VSL"))
             color: root.startupScreen.statusColor
             font.family: Design.uiFamily
             font.pixelSize: 12

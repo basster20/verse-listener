@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "product": "VSL",
+  "version": "1.0.1",
+  "note": "Corpora distributed in a public build. All eight bundled editions are approved for VSL 1.0.1; the rights basis for the five copyrighted English editions is the publisher authorization recorded in docs/V1_0_1_PUBLICATION_AUTHORIZATION.md.",
+  "approved": [
+    {
+      "id": "kjv",
+      "file": "kjv.json",
+      "rights_status": "public-domain",
+      "basis": "Public domain in the US; Crown rights in the UK, stated in the release notes."
+    },
+    {
+      "id": "asv",
+      "file": "asv.json",
+      "rights_status": "public-domain",
+      "basis": "Public domain (1901)."
+    },
+    {
+      "id": "yoruba",
+      "file": "yoruba.json",
+      "rights_status": "open-licence-verified",
+      "basis": "CC BY-SA 4.0, Biblica; attribution and licence notices shipped."
+    },
+    {
+      "id": "igbo",
+      "file": "igbo.json",
+      "rights_status": "open-licence-verified",
+      "basis": "CC BY-SA 4.0, Biblica; attribution and licence notices shipped."
+    },
+    {
+      "id": "hausa",
+      "file": "hausa.json",
+      "rights_status": "open-licence-verified",
+      "basis": "CC BY-SA 4.0, Biblica; attribution and licence notices shipped."
+    },
+    {
+      "id": "esv",
+      "file": "esv.json",
+      "rights_status": "publisher-authorized-distribution",
+      "basis": "Publisher authorization recorded in docs/V1_0_1_PUBLICATION_AUTHORIZATION.md; Crossway copyright notice retained."
+    },
+    {
+      "id": "nasb",
+      "file": "nasb.json",
+      "rights_status": "publisher-authorized-distribution",
+      "basis": "Publisher authorization recorded in docs/V1_0_1_PUBLICATION_AUTHORIZATION.md; Lockman Foundation copyright notice retained."
+    },
+    {
+      "id": "niv",
+      "file": "niv.json",
+      "rights_status": "publisher-authorized-distribution",
+      "basis": "Publisher authorization recorded in docs/V1_0_1_PUBLICATION_AUTHORIZATION.md; Biblica copyright notice retained."
+    },
+    {
+      "id": "nkjv",
+      "file": "nkjv.json",
+      "rights_status": "publisher-authorized-distribution",
+      "basis": "Publisher authorization recorded in docs/V1_0_1_PUBLICATION_AUTHORIZATION.md; Thomas Nelson copyright notice retained."
+    },
+    {
+      "id": "nlt",
+      "file": "nlt.json",
+      "rights_status": "publisher-authorized-distribution",
+      "basis": "Publisher authorization recorded in docs/V1_0_1_PUBLICATION_AUTHORIZATION.md; Tyndale House Foundation copyright notice retained."
+    }
+  ],
+  "excluded": []
+}

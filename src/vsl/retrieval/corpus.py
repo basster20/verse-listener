@@ -251,8 +251,12 @@ def available_translations() -> list[str]:
             entries = os.listdir(directory)
         except OSError:
             continue
+        # ``<id>.meta.json`` is the installer's metadata sidecar, not a corpus;
+        # treating it as a translation would add a bogus, unselectable entry.
         names.update(name[:-5] for name in entries
-                     if name.endswith(".json") and name != "book_aliases.json")
+                     if name.endswith(".json")
+                     and name != "book_aliases.json"
+                     and not name.endswith(".meta.json"))
     return sorted(names)
 
 

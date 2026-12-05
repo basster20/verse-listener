@@ -1,100 +1,91 @@
 """Spoken translation selection.
 
-The existing imperative grammar remains supported, but an unambiguous
-translation name is itself a complete request.  This is deliberately separate
-from Bible-reference resolution: a standalone alias selects an edition and a
-complete reference is handled by the reference/navigation seam.
+An unambiguous translation name is itself a complete request, and a short list
+of natural selection constructions ("select", "switch to", "make it", "bring",
+"I want", …) is accepted around it. Resolving a name is delegated to
+:func:`vsl.retrieval.translations.resolve_spoken` so the catalogue stays the
+single registry; this module owns only command intent, combined-utterance
+splitting and ambiguity.
 
 Only a final transcript, or a stable standalone hypothesis, may reach this
-module through :class:`vsl.asr.service.AsrService`.  An edition name inside
-ordinary commentary is not a selection unless the sentence carries a clear
-selection context.
+module through :class:`vsl.asr.service.AsrService`. An edition name inside
+ordinary commentary is not a selection unless the sentence is an anchored
+selection command.
 """
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-_SWITCH = re.compile(
-    r"^(?:please\s+)?(?:(?:switch|change|set|go)\s+)?"
-    r"(?:the\s+)?(?:bible\s+)?(?:translation|version)\s+(?:to|into)\s+(.+)$",
+#: A combined utterance may join its two halves with these. They are only used
+#: to split a phrase that did not parse as a whole.
+_CONNECTOR = re.compile(r"(?:,\s*|\s+(?:then|and)\s+)", re.IGNORECASE)
+
+_POLITE = r"(?:(?:please|kindly|can\s+you|could\s+you|would\s+you|will\s+you)\s+)?"
+
+#: A verb-led sentence is a command, never a bare edition name.
+_COMMAND_LEAD = re.compile(
+    rf"^{_POLITE}"
+    r"(?:use|select|choose|pick|switch|change|set|turn|open|display|show|give"
+    r"|read|make|put|bring|go|move|come|i|we|let'?s)\b",
     re.IGNORECASE,
 )
-_SWITCH_SHORT = re.compile(
-    r"^(?:please\s+)?(?:switch|change)\s+(?:to|into)\s+(.+)$",
+
+#: "Switch to X", "change the bible to X", "change am to X", "set version X".
+_CONTROL = re.compile(
+    rf"^{_POLITE}(?:"
+    r"(?:switch|change|set|turn)\s+"
+    r"(?:am|it|this|that|things?|the\s+bible|bible|the\s+translation|translation|"
+    r"the\s+version|version)\s+(?:to|into|for)\s+"
+    r"|(?:switch|change|set)\s+(?:to|into)\s+"
+    r"|(?:(?:switch|change|set|go)\s+)?(?:the\s+)?(?:bible\s+)?"
+    r"(?:translation|version)\s+(?:to|into)\s+"
+    r")(?P<target>.+)$",
     re.IGNORECASE,
 )
-_GIVE = re.compile(
-    r"^(?:please\s+)?(?:give\s+me|use|show\s+me)\s+(?:the\s+)?(.+)$",
+#: "Select X", "use X", "open X", "bring me X", "show me X", "go to X",
+#: "make it X", "put the bible for X", "I want X".
+_VERB = re.compile(
+    rf"^{_POLITE}(?:"
+    r"(?:select|choose|pick|use|open|display|bring)\s+(?:me\s+|us\s+)?(?:the\s+)?"
+    r"|(?:give|show)\s+me\s+(?:the\s+)?"
+    r"|(?:go|move|come)(?:\s+back)?\s+to\s+(?:the\s+)?"
+    r"|turn\s+to\s+(?:the\s+)?"
+    r"|make\s+(?:it|this|that|the\s+bible|bible|the\s+translation|translation)\s+"
+    r"|put\s+(?:the\s+)?(?:bible|translation|version)\s+(?:for|to|in|on)\s+"
+    r"|i\s+(?:want|need|would\s+like|will\s+like|prefer)\s+"
+    r"(?:us\s+|to\s+(?:use|read|hear)\s+)?(?:the\s+)?"
+    r")(?P<target>.+)$",
     re.IGNORECASE,
 )
-_GO_BACK = re.compile(
-    r"^(?:please\s+)?(?:go|take\s+me)\s+back\s+to\s+(?:the\s+)?(.+)$",
-    re.IGNORECASE,
-)
-_OPEN = re.compile(
-    r"^(?:please\s+)?(?:open|turn\s+to|display)\s+(?:the\s+)?(.+)$",
-    re.IGNORECASE,
-)
+#: "Show this verse in Yoruba" — the edition follows "in" and there is no
+#: numbered reference for the suffix form to use.
 _IN_LANGUAGE = re.compile(
-    r"^(?:please\s+)?(?:show|display|give|read)\s+(?:me\s+)?(?:this\s+)?"
-    r"(?:verse|passage)?\s*in\s+(?:the\s+)?(.+)$",
+    rf"^{_POLITE}(?:show|display|give|read)\s+(?:me\s+)?(?:this\s+)?"
+    r"(?:verse|passage)?\s*in\s+(?:the\s+)?(?P<target>.+)$",
+    re.IGNORECASE,
+)
+_EXPLICIT = (_CONTROL, _VERB, _IN_LANGUAGE)
+
+#: "Let's use X", "we will read from X", "the translation is X".
+_NATURAL = re.compile(
+    rf"^{_POLITE}(?:"
+    r"(?:let'?s|let\s+us|we(?:'ll|\s+will)?)\s+"
+    r"(?:use|read(?:\s+(?:this|it))?\s+(?:in|from))\s+"
+    r"|we\s+are\s+(?:using|reading(?:\s+(?:this|it))?\s+(?:in|from))\s+"
+    r"|(?:the\s+)?(?:selected\s+)?(?:bible\s+)?(?:translation|version)\s+"
+    r"(?:is|should\s+be|will\s+be)\s+"
+    r"|our\s+(?:bible\s+)?(?:translation|version)\s+(?:is|should\s+be|will\s+be)\s+"
+    r")(?:the\s+)?(?P<target>.+)$",
     re.IGNORECASE,
 )
 
-# Clear selection language around an edition name.  These are anchored to the
-# whole utterance; a sermon sentence that merely names an edition never matches.
-_NATURAL_SELECT = (
-    re.compile(
-        r"^(?:please\s+)?(?:let'?s|let\s+us)\s+"
-        r"(?:use|read(?:\s+(?:this|it))?\s+(?:in|from)|read\s+from)\s+(?:the\s+)?(.+)$",
-        re.IGNORECASE,
-    ),
-    re.compile(
-        r"^(?:please\s+)?we(?:'ll|\s+will)?\s+"
-        r"(?:use|read(?:\s+(?:this|it))?\s+(?:in|from)|read\s+from)\s+(?:the\s+)?(.+)$",
-        re.IGNORECASE,
-    ),
-    re.compile(
-        r"^(?:please\s+)?we\s+are\s+"
-        r"(?:using|reading(?:\s+(?:this|it))?\s+(?:in|from)|reading\s+from)\s+"
-        r"(?:the\s+)?(.+)$",
-        re.IGNORECASE,
-    ),
-    re.compile(
-        r"^(?:please\s+)?(?:the\s+)?(?:selected\s+)?"
-        r"(?:bible\s+)?(?:translation|version)\s+"
-        r"(?:is|should\s+be|will\s+be)\s+(?:the\s+)?(.+)$",
-        re.IGNORECASE,
-    ),
-    re.compile(
-        r"^(?:please\s+)?our\s+(?:bible\s+)?(?:translation|version)\s+"
-        r"(?:is|should\s+be|will\s+be)\s+(?:the\s+)?(.+)$",
-        re.IGNORECASE,
-    ),
-)
-
-# A reference sentence can select its edition with a trailing "in ASV" or
-# "using ASV".  The body must contain a number (the reference) or explicit
-# reading/selection language; otherwise this is ordinary commentary.
+#: A numbered reference may select its edition with a trailing "in X" or
+#: "using X"; the reference is returned so retrieval happens after the switch.
 _IN_SUFFIX = re.compile(
-    r"^(?P<body>.+?)\s+(?:in|using)\s+(?:the\s+)?(?P<target>[A-Za-z0-9 .'\u2019-]+?)"
-    r"(?:\s+for\s+this\s+reading)?$",
-    re.IGNORECASE,
-)
-#: "John 3:16 KJV" / "Romans 8:28 ASV": a complete reference followed by an
-#: edition name. A numeric form is required so this cannot turn ordinary
-#: commentary with a number into a translation request.
-_REFERENCE_EDITION = re.compile(
-    r"^(?P<body>.+?\d(?:\s*[:.]\s*\d+|\s+(?:chapter|verse|verses|vs|v|line)\s+\d+|"
-    r"\s*:\s*\d+)?(?:\s*-\s*\d+)?)\s+(?:the\s+)?"
-    r"(?P<target>[A-Za-z][A-Za-z0-9 .'\u2019-]*)$",
-    re.IGNORECASE,
-)
-_SELECTION_CONTEXT = re.compile(
-    r"\b(?:read|reading|look|looking|text|passage|our\s+reading|"
-    r"we\s+are|we\s+will|this\s+morning|today)\b",
+    r"^(?P<body>.+?\d.*?)\s+(?:in|using)\s+(?:the\s+)?"
+    r"(?P<target>[A-Za-z0-9 .'\u2019-]+?)$",
     re.IGNORECASE,
 )
 
@@ -104,10 +95,19 @@ class TranslationCommand:
     requested: str
     translation: str
     installed: bool
-    #: How the selection was expressed.  ``standalone`` and ``embedded`` are
-    #: useful for diagnostics and do not change the authoritative translation
-    #: service path.
+    #: ``standalone``, ``command``, ``embedded`` or ``ambiguous``.
     mode: str = "command"
+    method: str = ""
+    alias: str = ""
+    confidence: float = 1.0
+    candidates: tuple[str, ...] = ()
+    #: For "Switch to Yoruba and open John 3:16", the reference half. The
+    #: translation is always applied before this reference is retrieved.
+    remainder: str = ""
+
+    @property
+    def ambiguous(self) -> bool:
+        return not self.translation and bool(self.candidates)
 
     def as_dict(self) -> dict:
         return {
@@ -116,90 +116,117 @@ class TranslationCommand:
             "installed": self.installed,
             "kind": "translation-command",
             "mode": self.mode,
+            "method": self.method,
+            "alias": self.alias,
+            "confidence": round(float(self.confidence), 3),
+            "candidates": list(self.candidates),
+            "ambiguous": self.ambiguous,
+            "remainder": self.remainder,
         }
 
 
 def _target(text: str) -> str:
     value = " ".join(str(text or "").strip(" .,!?:;").split())
-    value = re.sub(r"\s+for\s+this\s+reading$", "", value, flags=re.IGNORECASE)
-    value = re.sub(r"\s+(?:bible|translation|version)$", "", value, flags=re.IGNORECASE)
-    value = re.sub(r"^the\s+", "", value, flags=re.IGNORECASE)
-    return value.strip(" .,!?:;")
+    return re.sub(r"\s+(?:please|kindly)$", "", value,
+                  flags=re.IGNORECASE).strip(" .,!?:;")
 
 
-def _resolve(target: str):
-    from ..retrieval.translations import resolve_name
+def _select(text: str, installed: list[str] | None, mode: str, *,
+            remainder: str = "") -> TranslationCommand | None:
+    """Resolve one candidate phrase through the shared translation registry."""
 
-    key = resolve_name(target)
-    if not key:
+    from ..retrieval.translations import resolve_spoken
+
+    target = _target(text)
+    if not target:
         return None
-    return key
-
-
-def _command(target: str, installed: list[str] | None, mode: str) -> TranslationCommand | None:
-    key = _resolve(target)
-    if not key:
+    resolution = resolve_spoken(target)
+    if resolution.ambiguous:
+        return TranslationCommand(
+            requested=target, translation="", installed=False, mode="ambiguous",
+            method=resolution.method, alias=resolution.matched,
+            confidence=resolution.confidence,
+            candidates=resolution.candidates, remainder=remainder,
+        )
+    if not resolution.translation:
         return None
     available = {str(item).lower() for item in (installed or [])}
-    return TranslationCommand(requested=target, translation=key,
-                              installed=key in available, mode=mode)
+    return TranslationCommand(
+        requested=target, translation=resolution.translation,
+        installed=resolution.translation in available, mode=mode,
+        method=resolution.method, alias=resolution.matched,
+        confidence=resolution.confidence, remainder=remainder,
+    )
+
+
+def _parse_simple(phrase: str, installed: list[str] | None) -> TranslationCommand | None:
+    """Parse one utterance that contains only a selection (or a reference)."""
+
+    # Standalone name/acronym: "KJV", "K J V", "Yoruba", "King James Version".
+    if not _COMMAND_LEAD.match(phrase):
+        command = _select(phrase, installed, "standalone")
+        if command is not None:
+            return command
+
+    for pattern in _EXPLICIT:
+        match = pattern.fullmatch(phrase)
+        if match:
+            command = _select(match.group("target"), installed, "command")
+            if command is not None:
+                return command
+
+    match = _NATURAL.fullmatch(phrase)
+    if match:
+        command = _select(match.group("target"), installed, "embedded")
+        if command is not None:
+            return command
+
+    # Read as a suffix *before* treating the text as a bare reference; the body
+    # must contain a number, so commentary with "in <edition>" cannot match.
+    match = _IN_SUFFIX.fullmatch(phrase)
+    if match:
+        body = match.group("body").strip(" .,!?:;")
+        command = _select(match.group("target"), installed, "embedded",
+                          remainder=body)
+        if command is not None:
+            return command
+    return None
 
 
 def parse_command(text: str, installed: list[str] | None = None) -> TranslationCommand | None:
     """Resolve one explicit or natural translation-selection utterance.
 
-    A standalone exact supported alias is a selection intent.  A longer
-    sentence must use the existing imperative grammar or a clear natural
-    selection construction; naming a language or edition in commentary is not
-    enough.
+    A standalone exact supported name is a selection intent. A longer sentence
+    must use an anchored selection construction; naming an edition in
+    commentary is not enough.
+
+    One utterance may carry both a selection and a reference ("switch to Yoruba
+    and open John 3:16"). The command then reports the reference half in
+    ``remainder`` so the caller retrieves it *after* the edition changes.
     """
 
     phrase = " ".join(str(text or "").split())
     if not phrase:
         return None
 
-    # Standalone name/acronym: "KJV", "K J V", "Yoruba", "King James Version".
-    command = _command(phrase, installed, "standalone")
+    command = _parse_simple(phrase, installed)
     if command is not None:
         return command
 
-    for pattern in (_SWITCH, _SWITCH_SHORT, _GIVE, _GO_BACK, _OPEN, _IN_LANGUAGE):
-        match = pattern.fullmatch(phrase)
-        if not match:
+    for match in _CONNECTOR.finditer(phrase):
+        left = phrase[:match.start()].strip(" .,!?:;")
+        right = phrase[match.end():].strip(" .,!?:;")
+        if not left or not right:
             continue
-        command = _command(_target(match.group(1)), installed, "command")
-        if command is not None:
-            return command
-
-    for pattern in _NATURAL_SELECT:
-        match = pattern.fullmatch(phrase)
-        if not match:
-            continue
-        command = _command(_target(match.group(1)), installed, "embedded")
-        if command is not None:
-            return command
-
-    match = _REFERENCE_EDITION.fullmatch(phrase)
-    if match:
-        body = match.group("body").strip(" .,!?:;")
-        # It must look like a reference, not merely contain a number.
-        if (re.search(r"\d\s*[:.]\s*\d", body)
-                or re.search(r"\b(?:chapter|verse|verses|vs|v|line)\s+\d", body,
-                            re.IGNORECASE)):
-            command = _command(_target(match.group("target")), installed,
-                               "embedded")
-            if command is not None:
-                return command
-
-    match = _IN_SUFFIX.fullmatch(phrase)
-    if match:
-        body = match.group("body").strip(" .,!?:;")
-        target = _target(match.group("target"))
-        # A trailing "in <edition>" is a selection only when the sentence is
-        # about a reading/reference.  "The ASV has different wording" has no
-        # such suffix; this guard covers other ordinary commentary forms.
-        if re.search(r"\d", body) or _SELECTION_CONTEXT.search(body):
-            command = _command(target, installed, "embedded")
-            if command is not None:
-                return command
+        right = re.sub(r"^(?:and\s+then|then|and)\s+", "", right,
+                       flags=re.IGNORECASE)
+        for candidate, reference in ((left, right), (right, left)):
+            # A combined utterance is only accepted when the other half really
+            # carries a numbered reference; otherwise "use NIV and that is
+            # powerful" would switch translations from commentary.
+            if not re.search(r"\d", reference):
+                continue
+            selection = _parse_simple(candidate, installed)
+            if selection is not None:
+                return replace(selection, remainder=reference)
     return None
