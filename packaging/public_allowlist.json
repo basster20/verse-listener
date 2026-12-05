@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "product": "VSL",
-  "version": "1.0.1",
-  "note": "Corpora distributed in a public build. All eight bundled editions are approved for VSL 1.0.1; the rights basis for the five copyrighted English editions is the publisher authorization recorded in docs/V1_0_1_PUBLICATION_AUTHORIZATION.md.",
+  "version": "1.0.2",
+  "note": "Corpora distributed in a public build. All eight bundled editions were approved for VSL 1.0.1 and are carried unchanged in the 1.0.2 patch; the rights basis for the five copyrighted English editions is the publisher authorization recorded in docs/V1_0_1_PUBLICATION_AUTHORIZATION.md.",
   "approved": [
     {
       "id": "kjv",

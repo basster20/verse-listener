@@ -6,7 +6,7 @@
 ; stays in %APPDATA%\VSL and is never touched by install, upgrade or uninstall.
 
 #define AppName "VSL"
-#define AppVersion "1.0.1"
+#define AppVersion "1.0.2"
 #define AppPublisher "VSL"
 #define AppExeName "VSL.exe"
 
@@ -35,7 +35,7 @@ MinVersion=10.0
 CloseApplications=yes
 RestartApplications=no
 SetupLogging=yes
-VersionInfoVersion=1.0.1.0
+VersionInfoVersion=1.0.2.0
 VersionInfoProductName={#AppName}
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} Setup
