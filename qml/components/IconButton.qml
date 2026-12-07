@@ -18,7 +18,7 @@ Item {
     property bool active: false
     property bool enabled: true
     property real iconSize: 22
-    property real buttonSize: 32
+    property real buttonSize: Math.round(32 * Design.uiScale)
     property real buttonRadius: 8
     property color baseColor: Design.buttonBg
 
@@ -47,12 +47,16 @@ Item {
              : root.pressed ? Design.surface2
              : root.hovered ? Design.surface1
              : "transparent"
+        scale: root.pressed ? Design.pressScale : 1
 
-        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: Design.motionFast; easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: Design.motionFast; easing.type: Easing.OutCubic } }
     }
 
     Icon {
         anchors.centerIn: parent
+        scale: root.pressed ? Design.pressScale : 1
+        Behavior on scale { NumberAnimation { duration: Design.motionFast; easing.type: Easing.OutCubic } }
         name: root.icon
         size: root.iconSize
         color: root.active ? Design.accent

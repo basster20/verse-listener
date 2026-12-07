@@ -59,7 +59,7 @@ Modal {
 
     headerExtra: Rectangle {
         width: liveRow.implicitWidth + 16
-        height: 22
+        height: Math.round(22 * Design.uiScale)
         radius: 11
         color: App.presentation.alertActive ? "#2b1616" : Design.surface1
         border.width: 1
@@ -89,7 +89,7 @@ Modal {
                        ? (App.presentation.alertPaused ? "#e0a37d" : "#ff7a7a")
                        : Design.textTertiary
                 font.family: Design.uiFamily
-                font.pixelSize: 9
+                font.pixelSize: Design.fontMicro
                 font.weight: Font.DemiBold
                 font.letterSpacing: 0.6
             }
@@ -109,9 +109,9 @@ Modal {
                 text: "Message"
                 color: Design.textPrimary
                 font.family: Design.uiFamily
-                font.pixelSize: 14
+                font.pixelSize: Design.fontTitle
                 font.weight: Font.Medium
-                font.letterSpacing: -0.42
+                font.letterSpacing: -0.42 * Design.trackingScale
             }
 
             Rectangle {
@@ -124,7 +124,7 @@ Modal {
                 color: Design.surface1
                 border.width: 1
                 border.color: alertMessage.activeFocus ? Design.focusRing : Design.borderSubtle
-                Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                Behavior on border.color { ColorAnimation { duration: Design.motionBase; easing.type: Easing.OutCubic } }
 
                 ScrollView {
                     anchors.fill: parent
@@ -159,13 +159,13 @@ Modal {
             // broadcast canvas uses, not a stylesheet imitation.
             Row {
                 width: parent.width
-                height: 18
+                height: Math.round(18 * Design.uiScale)
 
                 Text {
                     text: "Preview"
                     color: Design.textTertiary
                     font.family: Design.uiFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Design.fontSmall
                     font.weight: Font.Medium
                     font.letterSpacing: 0.2
                 }
@@ -180,7 +180,7 @@ Modal {
                           : "DRAFT"
                     color: root.previewDiffers ? "#e0a37d" : Design.textTertiary
                     font.family: Design.uiFamily
-                    font.pixelSize: 9
+                    font.pixelSize: Design.fontMicro
                     font.weight: Font.DemiBold
                     font.letterSpacing: 0.5
                 }
@@ -215,7 +215,7 @@ Modal {
                     color: App.presentation.alertTextColor
                     opacity: 0.74
                     font.family: App.themes.activeTheme.resolvedFontFamily
-                    font.pixelSize: 14
+                    font.pixelSize: Design.fontTitle
                     font.weight: Font.Medium
                 }
             }
@@ -224,7 +224,7 @@ Modal {
         // -------------------------------------------------------- scroll alert
         Item {
             width: parent.width
-            height: 84
+            height: Math.round(84 * Design.uiScale)
 
             Rectangle {
                 anchors.top: parent.top
@@ -252,9 +252,9 @@ Modal {
                     text: "Scroll alert"
                     color: Design.textPrimary
                     font.family: Design.uiFamily
-                    font.pixelSize: 14
+                    font.pixelSize: Design.fontTitle
                     font.weight: Font.Medium
-                    font.letterSpacing: -0.42
+                    font.letterSpacing: -0.42 * Design.trackingScale
                 }
 
                 Text {
@@ -262,8 +262,8 @@ Modal {
                     text: "Turn this off to show a static message, instead of a marquee"
                     color: Design.textTertiary
                     font.family: Design.uiFamily
-                    font.pixelSize: 12
-                    font.letterSpacing: -0.36
+                    font.pixelSize: Design.fontLabel
+                    font.letterSpacing: -0.36 * Design.trackingScale
                     wrapMode: Text.WordWrap
                 }
             }
@@ -291,7 +291,7 @@ Modal {
                 objectName: "alertSize"
                 width: (parent.width - 40) / 3
                 label: "Text size"
-                labelSize: 14
+                labelSize: Design.fontTitle
                 value: App.presentation.alertFontSize
                 from: 16
                 to: 96
@@ -307,7 +307,7 @@ Modal {
                 objectName: "alertSpeed"
                 width: (parent.width - 40) / 3
                 label: "Scroll speed"
-                labelSize: 14
+                labelSize: Design.fontTitle
                 value: App.presentation.alertSpeed
                 from: 20
                 to: 240
@@ -324,7 +324,7 @@ Modal {
                 objectName: "alertScrollCount"
                 width: (parent.width - 40) / 3
                 label: "Scroll count"
-                labelSize: 14
+                labelSize: Design.fontTitle
                 value: App.presentation.alertScrollCount
                 from: 1
                 to: 50
@@ -348,9 +348,9 @@ Modal {
                     text: "Background colour"
                     color: Design.textPrimary
                     font.family: Design.uiFamily
-                    font.pixelSize: 14
+                    font.pixelSize: Design.fontTitle
                     font.weight: Font.Medium
-                    font.letterSpacing: -0.42
+                    font.letterSpacing: -0.42 * Design.trackingScale
                 }
 
                 ColorField {
@@ -373,9 +373,9 @@ Modal {
                     text: "Text colour"
                     color: Design.textPrimary
                     font.family: Design.uiFamily
-                    font.pixelSize: 14
+                    font.pixelSize: Design.fontTitle
                     font.weight: Font.Medium
-                    font.letterSpacing: -0.42
+                    font.letterSpacing: -0.42 * Design.trackingScale
                 }
 
                 ColorField {
@@ -398,7 +398,7 @@ Modal {
                   + "Send again to apply this preview."
             color: "#e0a37d"
             font.family: Design.uiFamily
-            font.pixelSize: 11
+            font.pixelSize: Design.fontSmall
             wrapMode: Text.WordWrap
         }
 
@@ -412,7 +412,7 @@ Modal {
                   + "Stop or Clear returns the output to the underlying verse or slide."
             color: Design.textTertiary
             font.family: Design.uiFamily
-            font.pixelSize: 11
+            font.pixelSize: Design.fontSmall
             lineHeight: 1.3
             wrapMode: Text.WordWrap
         }

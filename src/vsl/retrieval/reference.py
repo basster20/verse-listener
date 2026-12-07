@@ -24,7 +24,7 @@ import json
 import re
 import threading
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -555,7 +555,12 @@ def normalise_reference_text(text: str, language: str = "en") -> str:
     colon = COLON_WORDS.get(language) or COLON_WORDS["en"]
     verse = VERSE_WORDS.get(language) or VERSE_WORDS["en"]
     chapter = CHAPTER_WORDS.get(language) or CHAPTER_WORDS["en"]
-    colon_form = r"\s+(?:" + "|".join(re.escape(word) for word in colon) + r")\s+(\d+)"
+    # "Genesis chapter one, chapter twelve verse three": the speaker corrected
+    # the chapter. Keep the last one; "chapter one" + "twelve" is not 1:12.
+    chapter_word = "(?:" + "|".join(re.escape(word) for word in chapter) + ")"
+    value = re.sub(r"\b" + chapter_word + r"\s+\d+\s+(?=" + chapter_word + r"\s+\d)",
+                   "", value, flags=re.IGNORECASE)
+    colon_form =r"\s+(?:" + "|".join(re.escape(word) for word in colon) + r")\s+(\d+)"
     # Spoken plural ranges: "verses 28 and 29", "verses 28 to 29". The
     # The range form already understands "28-29"; this only
     # translates the spoken conjunction into that same separator. It requires
@@ -906,7 +911,20 @@ def _from_match(book_text: str, chapter: int, verse: int | None,
 
 def _extract(text: str, language: str) -> tuple[str, int, int | None, int | None,
                                                str, str] | None:
-    """The matched reference fields before book resolution."""
+    """The matched reference fields before book resolution.
+
+    The result depends only on the text and language, so identical queries
+    reuse the bounded parse instead of tokenising and matching again.  Corpus
+    validation still runs on every call and is never cached here.
+    """
+
+    return _extract_cached(str(text or ""), str(language))
+
+
+@lru_cache(maxsize=256)
+def _extract_cached(text: str, language: str) -> tuple[str, int, int | None, int | None,
+                                                     str, str] | None:
+    """Pure parse body; the public wrapper bounds and keys the cache."""
 
     raw = str(text or "").strip()
     if not raw:
@@ -1026,6 +1044,67 @@ def _validate_parsed_reference(reference: Reference, translation: str) -> Refere
     return ReferenceAttempt(REFERENCE_VALID, "", reference)
 
 
+def _names_a_book(book_text: str) -> bool:
+    """True when a word suffix of a matched book text is a deliberate book name.
+
+    An alias, a declared spoken variant, a Samuel/Psalms ordinal, a declared
+    not-adapted ambiguity or an unsupported-book rejection all count: their
+    verdict must stand. What is left is prose that at most the fuzzy scorer
+    can stretch to a book ("us" ties Exodus and Leviticus).
+    """
+
+    for variant in _suffix_variants(book_text):
+        if (book_names.resolve(variant) is not None
+                or spoken_variants.resolve(variant) is not None
+                or book_names.samuel_psalms(variant) is not None
+                or variant in spoken_variants.NOT_ADAPTED
+                or book_names.rejection_reason(variant)):
+            return True
+    return False
+
+
+def _later_complete_reference(extracted: tuple, attempt: ReferenceAttempt,
+                              translation: str, language: str) -> ReferenceAttempt | None:
+    """A complete, named reference after a chapter-only cue that names no book.
+
+    Number words become digits before matching, so prose ahead of a reference
+    can look like "<words> <number>": "let's first of all go to the book of
+    Deuteronomy chapter seven verse nine" is matched as "let's 1" first, and
+    the sentence used to be dismissed as ordinary, so a following bare "verse
+    nine" navigated inside whatever chapter was already live.
+
+    Only a chapter-only first match whose "book" is prose (no alias, spoken
+    variant or declared ambiguity; at most a fuzzy guess) gives way, and only
+    to a complete chapter-and-verse reference later in the same utterance whose
+    book is named outright. A real book mention keeps its own verdict, so an
+    ambiguous, unsupported or invalid explicit reference is never replaced,
+    and a conjoined second reference is still rejected by ``_extract``.
+    """
+
+    book_text, _chapter, verse, end_verse, raw, normalised = extracted
+    if verse is not None or end_verse is not None:
+        return None
+    if attempt.status in (REFERENCE_INVALID, REFERENCE_UNSUPPORTED):
+        return None
+    if attempt.status == REFERENCE_VALID and (
+            attempt.reference is None
+            or attempt.reference.alias_provenance != "catalog:fuzzy"):
+        return None
+    if _names_a_book(book_text):
+        return None
+    first = _pattern("direct_reference").search(normalised)
+    rest = normalised[first.end():].strip() if first is not None else ""
+    if not rest:
+        return None
+    later = classify_reference(rest, translation, language)
+    reference = later.reference
+    if (later.status != REFERENCE_VALID or reference is None or reference.verse is None
+            or reference.alias_provenance == "catalog:fuzzy"):
+        return None
+    # Evidence keeps what was actually said, not the trimmed remainder.
+    return replace(later, reference=replace(reference, raw_input=raw))
+
+
 def classify_reference(text: str, translation: str = "kjv",
                        language: str = "en") -> ReferenceAttempt:
     """Classify a query without collapsing rejection and ambiguity to ``None``.
@@ -1041,8 +1120,9 @@ def classify_reference(text: str, translation: str = "kjv",
     if extracted is not None:
         attempt = _from_match_attempt(*extracted, translation)
         if attempt.status == REFERENCE_VALID and attempt.reference is not None:
-            return _validate_parsed_reference(attempt.reference, translation)
-        return attempt
+            attempt = _validate_parsed_reference(attempt.reference, translation)
+        later = _later_complete_reference(extracted, attempt, translation, language)
+        return later if later is not None else attempt
 
     normalised = normalise_reference_text(raw, language)
     invalid = book_names.invalid_number(normalised)
@@ -1073,7 +1153,9 @@ def parse_reference(text: str, translation: str = "kjv", language: str = "en") -
     extracted = _extract(text, language)
     if extracted is None:
         return None
-    return _from_match_attempt(*extracted, translation).reference
+    attempt = _from_match_attempt(*extracted, translation)
+    later = _later_complete_reference(extracted, attempt, translation, language)
+    return (later or attempt).reference
 
 
 def resolve_reference(text: str, translation: str = "kjv",

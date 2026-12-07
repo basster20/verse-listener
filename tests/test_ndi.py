@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QTimer, QUrl
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QColor, QImage
 from PySide6.QtQuick import QQuickView
 from PySide6.QtTest import QTest
 
@@ -186,6 +186,43 @@ def test_image_to_frame_rejects_empty_images() -> None:
     assert image_to_frame(QImage()) is None
 
 
+def test_image_to_frame_views_the_grab_instead_of_copying_it() -> None:
+    """A 1080p frame is 8.3 MB: the frame views the image's pixels, no copy.
+
+    The render host's grab is RGBA8888 premultiplied on Direct3D 11. It is
+    converted in place (same depth) to the BGRA bytes NDI expects, and the frame
+    holds the image so its view stays valid after the caller lets go.
+    """
+
+    import gc
+
+    import numpy as np
+
+    image = QImage(64, 36, QImage.Format.Format_RGBA8888_Premultiplied)
+    image.fill(QColor(16, 32, 48, 200))
+    # constBits() is a view, not a reference: keep the converted image alive
+    # while reading it (the frame's ``owner`` exists for the same reason).
+    converted = image.convertToFormat(QImage.Format.Format_ARGB32)
+    expected = bytes(converted.constBits())
+    del converted
+    frame = image_to_frame(image)
+    assert frame is not None
+    assert frame.owner is image and image.format() == QImage.Format.Format_ARGB32
+    assert bytes(frame.data) == expected
+    pixels = np.frombuffer(frame.data, dtype=np.uint8)
+    assert pixels.ctypes.data == np.frombuffer(image.constBits(), dtype=np.uint8).ctypes.data
+    del image, pixels
+    gc.collect()
+    assert bytes(frame.data) == expected
+
+    bgra = QImage(8, 4, QImage.Format.Format_ARGB32)
+    bgra.fill(0xFF102030)
+    view = image_to_frame(bgra)
+    assert view is not None and view.owner is bgra
+    assert (np.frombuffer(view.data, dtype=np.uint8).ctypes.data
+            == np.frombuffer(bgra.constBits(), dtype=np.uint8).ctypes.data)
+
+
 # ---------------------------------------------------------------- source naming
 
 
@@ -195,7 +232,7 @@ def test_source_name_is_validated() -> None:
     assert sanitize_source_name(None) == DEFAULT_SOURCE_NAME
     assert sanitize_source_name("  Verse\n Altar  ") == "Verse Altar"
     assert len(sanitize_source_name("x" * 80)) == 48
-    assert DEFAULT_SOURCE_NAME == "VSL"
+    assert DEFAULT_SOURCE_NAME == "LVX"
 
 
 # --------------------------------------------------------------------- sender
@@ -204,10 +241,10 @@ def test_source_name_is_validated() -> None:
 def test_sender_publishes_bgra_frames_with_declared_format() -> None:
     backend = FakeBackend()
     sender = NdiSender(lambda: backend)
-    assert sender.start("VSL")
+    assert sender.start("LVX")
     sender.push(make_frame(1))
     assert wait_until(lambda: bool(backend.frames))
-    assert backend.opened == ("VSL", 30000, 1001)
+    assert backend.opened == ("LVX", 30000, 1001)
     sent = backend.frames[0]
     assert (sent.width, sent.height, sent.stride) == (64, 36, 64 * 4)
     assert len(sent.data) == sent.stride * sent.height
@@ -414,6 +451,34 @@ def test_a_failed_grab_is_retried_and_the_sender_returns_to_sending(
         assert service.state == STATE_SENDING
         assert service.sourceOk is True
         assert service._sender._keepalive_enabled is True
+    finally:
+        service.stop()
+        controller.deleteLater()
+
+
+def test_only_a_change_earns_a_settle_frame(qapp, data_dir: Path) -> None:
+    """A static slide is grabbed at the keepalive, not in a settle loop.
+
+    The settle frame used to schedule another settle frame, so a 1080p canvas
+    was grabbed about three times a second with nothing on it changing.
+    """
+
+    controller = _controller(data_dir)
+    source = FakeSource(controller.presentation)
+    service = make_service(controller, source=source)
+    service._keepalive = 10.0  # out of the way: count change and settle grabs
+    service._settle.setInterval(100)
+    try:
+        assert service.start()
+        QTest.qWait(700)
+        assert source.grabs == 2  # the start frame and its one settle frame
+        controller.presentation.present(SAMPLE_VERSES[1])
+        QTest.qWait(700)
+        assert source.grabs == 4  # the change and its one settle frame
+        service._keepalive = 0.2
+        before = source.grabs
+        QTest.qWait(700)
+        assert 2 <= source.grabs - before <= 4  # keepalive alone, nothing on top
     finally:
         service.stop()
         controller.deleteLater()

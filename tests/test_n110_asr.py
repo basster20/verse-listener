@@ -116,6 +116,16 @@ def test_late_sequence_order_is_rejected() -> None:
     assert adapter.ingest(_raw(PARTIAL, "The Lord", sequence=4)) is None
 
 
+def test_committed_finals_are_bounded_for_a_long_session() -> None:
+    adapter = TranscriptAdapter()
+    for segment in range(1, 251):
+        adapter.ingest(_raw(FINAL, f"verse {segment}", segment=segment,
+                            sequence=segment))
+    assert len(adapter.finals) == 200
+    assert len(adapter._finalized) == 200
+    assert adapter.finals[0]["text"] == "verse 51"
+
+
 def test_new_segment_is_a_new_logical_utterance() -> None:
     adapter = TranscriptAdapter()
     one = adapter.ingest(_raw(PARTIAL, "Romans eight", segment=1, sequence=1))
@@ -189,7 +199,9 @@ def test_short_partial_waits_for_stability() -> None:
     decision = policy.decide_stable(later, now=100.7)
     assert decision.run is True
     assert decision.path == "auto"
-    assert decision.allow_presentation is False
+    # A stable partial may present; the engine's per-row eligibility (an
+    # exact reference, or a match over the operator's threshold) decides.
+    assert decision.allow_presentation is True
 
 
 def test_unchanged_query_is_suppressed_even_with_new_punctuation() -> None:
@@ -478,7 +490,10 @@ def test_service_start_and_stop_use_one_listener(qapp) -> None:
 
 
 def test_service_reports_a_missing_runtime(monkeypatch, qapp) -> None:
+    # The CPU runtime is required on every machine (it is also the GPU
+    # fallback), so a missing CPU runtime is what "missing" means.
     monkeypatch.setattr(nemo_asr, "binary_path", lambda: "")
+    monkeypatch.setattr(nemo_asr, "cpu_binary_path", lambda: "")
     service = AsrService(None, listener_factory=FakeListener)
     assert service.startListening() is False
     assert service.phase == "error"
@@ -622,3 +637,19 @@ def test_audio_diagnostics_never_change_windows_settings() -> None:
     assert status["status"] in {"available", "no-device", "unavailable"}
     # The report is descriptive only; no setter/registry call exists.
     assert not hasattr(capture, "set_windows_enhancements")
+
+
+def test_coordinator_does_not_retain_metadata_for_finished_utterances() -> None:
+    """N-1.15.3: long listening sessions must not grow coordinator dicts."""
+    workspace = FakeWorkspace([_row()])
+    coordinator = StreamingRetrievalCoordinator(workspace, present=lambda _row: True)
+    decision = RetrievalDecision(True, "auto", "God is love", "final", True)
+    for index in range(250):
+        coordinator.handle(
+            _event("God is love", kind=FINAL, utterance=f"utterance-{index}"),
+            decision,
+        )
+
+    assert coordinator._requests == {}
+    assert len(coordinator._seen_revision) <= 1
+    assert len(coordinator._presented) <= 1

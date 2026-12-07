@@ -40,7 +40,7 @@ Modal {
             text: App.output.active ? App.output.statusText : "Preview only — choose a mode below"
             color: Design.textSecondary
             font.family: Design.uiFamily
-            font.pixelSize: 11
+            font.pixelSize: Design.fontSmall
         }
 
         Item { width: parent.width - 470; height: 1 }
@@ -50,7 +50,7 @@ Modal {
             text: App.output.resolutionText
             color: Design.textTertiary
             font.family: Design.uiFamily
-            font.pixelSize: 11
+            font.pixelSize: Design.fontSmall
         }
     }
 
@@ -69,7 +69,7 @@ Modal {
             Select {
                 id: modeSelect
                 objectName: "outputModeSelect"
-                width: 260
+                width: Math.round(260 * Design.uiScale)
                 options: App.output.modeOptions
                 value: root.selected
                 onSelected: App.output.selectMode(value)
@@ -82,7 +82,7 @@ Modal {
                 text: "Only one output can be active. Switching closes the previous output before the new one starts."
                 color: Design.textTertiary
                 font.family: Design.uiFamily
-                font.pixelSize: 10
+                font.pixelSize: Design.fontCaption
             }
         }
     }
@@ -102,7 +102,7 @@ Modal {
             Select {
                 id: presetSelect
                 objectName: "resolutionSelect"
-                width: 210
+                width: Math.round(210 * Design.uiScale)
                 options: App.output.presetOptions
                 value: App.output.preset
                 onSelected: App.output.selectPreset(value)
@@ -111,8 +111,8 @@ Modal {
             Field {
                 id: widthField
                 objectName: "customWidthField"
-                width: 104
-                implicitHeight: 44
+                width: Math.round(104 * Design.uiScale)
+                implicitHeight: Math.round(44 * Design.uiScale)
                 visible: App.output.preset === "custom"
                 text: String(App.output.customWidth)
                 placeholderText: "Width"
@@ -126,14 +126,14 @@ Modal {
                 text: "×"
                 color: Design.textTertiary
                 font.family: Design.uiFamily
-                font.pixelSize: 12
+                font.pixelSize: Design.fontLabel
             }
 
             Field {
                 id: heightField
                 objectName: "customHeightField"
-                width: 104
-                implicitHeight: 44
+                width: Math.round(104 * Design.uiScale)
+                implicitHeight: Math.round(44 * Design.uiScale)
                 visible: App.output.preset === "custom"
                 text: String(App.output.customHeight)
                 placeholderText: "Height"
@@ -153,7 +153,7 @@ Modal {
                 text: App.output.canvasText
                 color: Design.textTertiary
                 font.family: Design.uiFamily
-                font.pixelSize: 10
+                font.pixelSize: Design.fontCaption
             }
         }
 
@@ -164,7 +164,7 @@ Modal {
             color: Design.live
             wrapMode: Text.WordWrap
             font.family: Design.uiFamily
-            font.pixelSize: 10
+            font.pixelSize: Design.fontCaption
         }
 
         Text {
@@ -173,7 +173,7 @@ Modal {
             color: Design.textTertiary
             wrapMode: Text.WordWrap
             font.family: Design.uiFamily
-            font.pixelSize: 10
+            font.pixelSize: Design.fontCaption
         }
     }
 
@@ -193,7 +193,7 @@ Modal {
             Select {
                 id: displaySelect
                 objectName: "displaySelect"
-                width: 340
+                width: Math.round(340 * Design.uiScale)
                 options: App.output.displayOptions
                 value: App.output.displayIndex
                 onSelected: App.output.setDisplay(value)
@@ -220,7 +220,7 @@ Modal {
                     text: "Full screen"
                     color: Design.textSecondary
                     font.family: Design.uiFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Design.fontSmall
                 }
             }
         }
@@ -231,7 +231,7 @@ Modal {
             color: Design.textTertiary
             wrapMode: Text.WordWrap
             font.family: Design.uiFamily
-            font.pixelSize: 10
+            font.pixelSize: Design.fontCaption
         }
 
         Text {
@@ -241,7 +241,7 @@ Modal {
             color: Design.textSecondary
             wrapMode: Text.WordWrap
             font.family: Design.uiFamily
-            font.pixelSize: 10
+            font.pixelSize: Design.fontCaption
         }
     }
 
@@ -271,7 +271,7 @@ Modal {
                     text: "NDI output"
                     color: Design.textPrimary
                     font.family: Design.uiFamily
-                    font.pixelSize: 14
+                    font.pixelSize: Design.fontTitle
                     font.weight: Font.Medium
                 }
 
@@ -289,7 +289,7 @@ Modal {
                     text: "No output window is opened in this mode"
                     color: Design.textTertiary
                     font.family: Design.uiFamily
-                    font.pixelSize: 10
+                    font.pixelSize: Design.fontCaption
                 }
 
                 Item { width: parent.width - 640; height: 1 }
@@ -320,8 +320,8 @@ Modal {
                 Field {
                     id: ndiName
                     objectName: "ndiSourceNameField"
-                    width: 260
-                    implicitHeight: 36
+                    width: Math.round(260 * Design.uiScale)
+                    implicitHeight: Math.round(36 * Design.uiScale)
                     anchors.verticalCenter: parent.verticalCenter
                     text: App.ndi.sourceName
                     enabled: App.ndi.available
@@ -336,7 +336,7 @@ Modal {
                     text: "Sent as “DESKTOP (name)” to receivers"
                     color: Design.textTertiary
                     font.family: Design.uiFamily
-                    font.pixelSize: 10
+                    font.pixelSize: Design.fontCaption
                 }
             }
 
@@ -350,7 +350,7 @@ Modal {
                          ? App.ndi.presentToSubmitMs.toFixed(0) + " ms" : "—")
                 color: Design.textSecondary
                 font.family: Design.uiFamily
-                font.pixelSize: 11
+                font.pixelSize: Design.fontSmall
             }
 
             Text {
@@ -360,7 +360,7 @@ Modal {
                 color: Design.live
                 wrapMode: Text.WordWrap
                 font.family: Design.uiFamily
-                font.pixelSize: 11
+                font.pixelSize: Design.fontSmall
             }
 
             Text {
@@ -370,7 +370,7 @@ Modal {
                 color: Design.textTertiary
                 wrapMode: Text.WordWrap
                 font.family: Design.uiFamily
-                font.pixelSize: 10
+                font.pixelSize: Design.fontCaption
             }
 
             Text {
@@ -379,7 +379,7 @@ Modal {
                 color: Design.textTertiary
                 wrapMode: Text.WordWrap
                 font.family: Design.uiFamily
-                font.pixelSize: 10
+                font.pixelSize: Design.fontCaption
             }
         }
     }
@@ -407,10 +407,10 @@ Modal {
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "VSL Direct Output"
+                    text: "LVX Direct Output"
                     color: Design.textPrimary
                     font.family: Design.uiFamily
-                    font.pixelSize: 14
+                    font.pixelSize: Design.fontTitle
                     font.weight: Font.Medium
                 }
 
@@ -440,7 +440,7 @@ Modal {
                 text: App.output.windowInfo + " · canvas " + App.output.resolutionText
                 color: Design.textSecondary
                 font.family: Design.uiFamily
-                font.pixelSize: 11
+                font.pixelSize: Design.fontSmall
             }
 
             Text {
@@ -449,7 +449,7 @@ Modal {
                 color: Design.textTertiary
                 wrapMode: Text.WordWrap
                 font.family: Design.uiFamily
-                font.pixelSize: 10
+                font.pixelSize: Design.fontCaption
             }
         }
     }
@@ -480,7 +480,7 @@ Modal {
                     text: "HDMI Output"
                     color: Design.textPrimary
                     font.family: Design.uiFamily
-                    font.pixelSize: 14
+                    font.pixelSize: Design.fontTitle
                     font.weight: Font.Medium
                 }
 
@@ -512,7 +512,7 @@ Modal {
                 color: Design.textTertiary
                 wrapMode: Text.WordWrap
                 font.family: Design.uiFamily
-                font.pixelSize: 10
+                font.pixelSize: Design.fontCaption
             }
         }
     }
@@ -526,6 +526,6 @@ Modal {
         color: Design.live
         wrapMode: Text.WordWrap
         font.family: Design.uiFamily
-        font.pixelSize: 11
+        font.pixelSize: Design.fontSmall
     }
 }

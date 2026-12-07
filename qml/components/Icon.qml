@@ -101,12 +101,19 @@ Item {
         }
     }
 
+    // N-1.16: every glyph uses Qt's curve renderer. The default geometry
+    // renderer only anti-aliases with window multisampling, which the operator
+    // window does not use, so its edges were drawn 1-bit and looked jagged.
+    // The curve renderer anti-aliases fills and strokes analytically on the
+    // GPU at any scale, with no multisample buffers. The software backend
+    // (tests, --software) ignores the hint and paints with QPainter AA.
     Shape {
         visible: root.solidAsset !== null && !root.stroked
         width: root.size
         height: root.size
         antialiasing: true
-        x: root.solidAsset !== null && root.solidAsset.x ? root.solidAsset.x * root.size / root.solidAsset.w : 0
+        preferredRendererType: Shape.CurveRenderer
+        x:root.solidAsset !== null && root.solidAsset.x ? root.solidAsset.x * root.size / root.solidAsset.w : 0
         y: root.solidAsset !== null && root.solidAsset.y ? root.solidAsset.y * root.size / root.solidAsset.h : 0
         transform: Scale {
             origin.x: 0
@@ -130,25 +137,34 @@ Item {
         width: root.size
         height: root.size
         antialiasing: true
+        preferredRendererType: Shape.CurveRenderer
         // A few VSL glyph names re-use a VSL chevron rotated a quarter
         // turn (left/right) or half a turn (download); the rotation is part of
-        // the generated asset entry, not a second drawing.
-        rotation: root.strokeAsset !== null && root.strokeAsset.rotate
-                  ? root.strokeAsset.rotate : 0
-        transform: Scale {
-            origin.x: 0
-            origin.y: 0
-            xScale: root.size / root.strokeAsset.w
-            yScale: root.size / root.strokeAsset.h
-        }
+        // the generated asset entry, not a second drawing. It is applied after
+        // the viewBox scale and pivots on the icon's centre; the item
+        // `rotation` property pivoted on the unscaled box, so rotated glyphs
+        // drifted off-centre by a different amount at every size.
+        transform: [
+            Scale {
+                origin.x: 0
+                origin.y: 0
+                xScale: root.stroked ? root.size / root.strokeAsset.w : 1
+                yScale: root.stroked ? root.size / root.strokeAsset.h : 1
+            },
+            Rotation {
+                origin.x: root.size / 2
+                origin.y: root.size / 2
+                angle: root.stroked && root.strokeAsset.rotate ? root.strokeAsset.rotate : 0
+            }
+        ]
 
         ShapePath {
             strokeColor: root.color
-            strokeWidth: root.strokePx * root.strokeAsset.w / root.size
+            strokeWidth: root.stroked ? root.strokePx * root.strokeAsset.w / root.size : 0
             fillColor: "transparent"
             capStyle: ShapePath.RoundCap
             joinStyle: ShapePath.RoundJoin
-            PathSvg { path: root.strokeAsset.d }
+            PathSvg { path: root.stroked ? root.strokeAsset.d : "" }
         }
     }
 
@@ -157,6 +173,7 @@ Item {
         width: 24
         height: 24
         antialiasing: true
+        preferredRendererType: Shape.CurveRenderer
         transform: Scale { origin.x: 0; origin.y: 0; xScale: root.size / 24; yScale: root.size / 24 }
 
         ShapePath {

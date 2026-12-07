@@ -381,7 +381,7 @@ def test_qml_uses_the_actual_copy_wallpaper_and_treatment(
         assert headline.property("text") == (
             "Your congregation shouldn't have to wait for the page."
         )
-        assert support.property("text") == "VSL opens the verse as you say it."
+        assert support.property("text") == "LVX opens the verse as you say it."
         assert headline.property("color").name().upper() == (
             screen.headlineColor.upper()
         )

@@ -15,7 +15,7 @@ Item {
         anchors.fill: parent
         radius: 13
         color: root.checked ? Design.accent : Design.surface3
-        Behavior on color { ColorAnimation { duration: 120 } }
+        Behavior on color { ColorAnimation { duration: Design.motionFast } }
     }
 
     Rectangle {
@@ -25,7 +25,7 @@ Item {
         y: 3
         x: root.checked ? parent.width - width - 3 : 3
         color: "#ffffff"
-        Behavior on x { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+        Behavior on x { NumberAnimation { duration: Design.motionFast; easing.type: Easing.OutCubic } }
     }
 
     MouseArea {

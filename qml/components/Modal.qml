@@ -42,9 +42,10 @@ Item {
         id: scrim
         anchors.fill: parent
         color: Design.bgDeep
-        opacity: 0.78
+        // Fades in with the card (it previously appeared at full strength).
+        opacity: root.visible ? 0.72 : 0
 
-        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: Design.motionSlow; easing.type: Easing.OutCubic } }
     }
 
     // Click-away surface, drawn above the scrim but below the card.
@@ -57,35 +58,36 @@ Item {
         id: card
 
         anchors.centerIn: parent
-        width: Math.min(root.cardWidth, root.width - 64)
-        height: Math.min(root.cardHeight, root.height - 64)
-        radius: 20
+        // Sheets widen with the interface type, never past the window.
+        width: Math.min(Math.round(root.cardWidth * Design.uiScale), root.width - 64)
+        height: Math.min(Math.round(root.cardHeight * Design.uiScale), root.height - 64)
+        radius: 16
         border.width: 1
-        border.color: Design.surface1
+        border.color: Design.buttonBorder
         color: Design.bgPanel
         clip: true
 
-        // VSL enter/exit motion.
+        // Enter: scale .97 -> 1 and a 4 px rise on a decelerating curve.
         scale: 0.97
         opacity: 0
-        y: 4
+        transform: Translate { id: cardLift; y: 6 }
 
         states: State {
             name: "open"
             when: root.visible
-            PropertyChanges { target: card; scale: 1; opacity: 1; y: 0 }
+            PropertyChanges { target: card; scale: 1; opacity: 1 }
+            PropertyChanges { target: cardLift; y: 0 }
         }
 
         transitions: Transition {
             NumberAnimation {
                 properties: "scale,opacity,y"
-                duration: 200
-                easing.type: Easing.OutCubic
+                duration: Design.motionSlow
+                easing.type: Easing.OutQuint
             }
         }
 
-        // Colour easing for theme switches, matching the rest of the shell.
-        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: Design.motionBase; easing.type: Easing.OutCubic } }
 
         // Swallow clicks inside the sheet so they do not reach the scrim.
         MouseArea { anchors.fill: parent }
@@ -93,7 +95,7 @@ Item {
         Item {
             id: header
             width: parent.width
-            height: 57
+            height: Math.round(57 * Design.uiScale)
 
             Text {
                 id: titleLabel
@@ -103,9 +105,9 @@ Item {
                 text: root.title
                 color: Design.textPrimary
                 font.family: Design.uiFamily
-                font.pixelSize: 14
+                font.pixelSize: Design.fontTitle
                 font.weight: Font.Medium
-                font.letterSpacing: -0.42
+                font.letterSpacing: -0.42 * Design.trackingScale
             }
 
             Row {
@@ -113,7 +115,7 @@ Item {
                 anchors.left: titleLabel.right
                 anchors.leftMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
-                height: 24
+                height: Math.round(24 * Design.uiScale)
                 spacing: 6
             }
 
@@ -123,7 +125,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 icon: "close"
                 iconSize: 16
-                buttonSize: 24
+                buttonSize: Math.round(24 * Design.uiScale)
                 tooltip: "Close"
                 onClicked: root.closed()
             }

@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 
+from vsl.application.design import UI_SCALE_MAX, round_half_up
 from vsl.bench import fidelity
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -347,8 +348,12 @@ def test_runner_passes_on_production_qml(tmp_path: Path, qapp, data_dir: Path) -
     assert manifest["passed"] is True
     assert manifest["summary"] == {"checks": 26, "passed": 26, "failed": 0}
     checks = {check["id"]: check for check in manifest["checks"]}
-    assert checks["toolbar.icon_size"]["measured"] == checks["toolbar.icon_size"]["expected"] == 16
-    assert checks["inspector.section0.header_height"]["measured"] == 56
+    # N-1.16: the reference 1919x1079 window runs at the capped interface
+    # scale; scaled reference sizes are expected at that scale.
+    scale = manifest["ui_scale"]
+    assert scale == UI_SCALE_MAX
+    assert checks["toolbar.icon_size"]["measured"] == checks["toolbar.icon_size"]["expected"] == round_half_up(16 * scale)
+    assert checks["inspector.section0.header_height"]["measured"] == round_half_up(56 * scale)
     assert len(manifest["captures"]) == 6
     assert all(Path(capture["path"]).exists() for capture in manifest["captures"])
 
@@ -359,12 +364,14 @@ def test_runner_detects_real_qml_drift(tmp_path: Path, qapp, data_dir: Path, cap
     shutil.copytree(QML, root / "qml")
     (root / "assets").mkdir()
 
-    nav = root / "qml" / "shell" / "NavButton.qml"
-    nav.write_text(nav.read_text(encoding="utf-8").replace("size: 16", "size: 30", 1), encoding="utf-8")
-    section = root / "qml" / "components" / "Section.qml"
-    section.write_text(
-        section.read_text(encoding="utf-8").replace("height: 56", "height: 60", 1), encoding="utf-8"
-    )
+    def inject(path: Path, old: str, new: str) -> None:
+        text = path.read_text(encoding="utf-8")
+        assert old in text, f"drift target missing from {path.name}: {old}"  # never a silent no-op
+        path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+    # Hard-coded sizes that ignore the interface scale: real regressions.
+    inject(root / "qml" / "shell" / "NavButton.qml", "size: Math.round(16 * Design.uiScale)", "size: 30")
+    inject(root / "qml" / "components" / "Section.qml", "height: Math.round(56 * Design.uiScale)", "height: 60")
 
     code, manifest = _run(root, qapp, data_dir, tmp_path / "out")
     output = capsys.readouterr().out
@@ -375,19 +382,22 @@ def test_runner_detects_real_qml_drift(tmp_path: Path, qapp, data_dir: Path, cap
 
     checks = {check["id"]: check for check in manifest["checks"]}
     icon = checks["toolbar.icon_size"]
-    assert (icon["measured"], icon["expected"], icon["tolerance"], icon["passed"]) == (30, 16, 2, False)
+    scale = manifest["ui_scale"]
+    assert (icon["measured"], icon["expected"], icon["tolerance"], icon["passed"]) == (
+        30, round_half_up(16 * scale), 2, False
+    )
     assert icon["source"] == fidelity.SOURCES["tool_icon"]
     for index in range(5):
         header = checks[f"inspector.section{index}.header_height"]
-        assert (header["measured"], header["expected"], header["passed"]) == (60, 56, False)
+        assert (header["measured"], header["expected"], header["passed"]) == (60, round_half_up(56 * scale), False)
 
     # Every failure is attributable and states measured, expected and tolerance.
     assert "toolbar.icon_size" in output
-    assert "measured 30, expected 16 (tolerance ±2)" in output
-    assert "measured 60, expected 56 (tolerance ±2)" in output
+    assert f"measured 30, expected {round_half_up(16 * scale)} (tolerance ±2)" in output
+    assert f"measured 60, expected {round_half_up(56 * scale)} (tolerance ±2)" in output
     assert fidelity.SOURCES["section_header"] in output
     assert "FIDELITY FAILED" in output
 
     # The drifting files are copies; the production tree is unchanged.
-    assert "size: 16" in (QML / "shell" / "NavButton.qml").read_text(encoding="utf-8")
-    assert "height: 56" in (QML / "components" / "Section.qml").read_text(encoding="utf-8")
+    assert "size: Math.round(16 * Design.uiScale)" in (QML / "shell" / "NavButton.qml").read_text(encoding="utf-8")
+    assert "height: Math.round(56 * Design.uiScale)" in (QML / "components" / "Section.qml").read_text(encoding="utf-8")

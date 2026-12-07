@@ -34,7 +34,7 @@ GGUF_SHA256 = "d9a01898d2a611c8764e23a1c2f45e70bbd5a425dc4de93692ac951dd603812d"
 
 # name, category, relative path, version/revision, required, purpose
 COMPONENTS = [
-    ("VSL executable", "backend", "VSL.exe", VERSION, True, "Application entry point"),
+    ("LVX executable", "backend", "LVX.exe", VERSION, True, "Application entry point"),
     ("Application backend", "backend", "_internal", VERSION, False, "Python runtime and modules (PyInstaller layout)"),
     ("Qt runtime", "native", "PySide6", "6.12.0", False, "Qt 6 shared libraries and plugins"),
     ("QML frontend", "frontend", "qml", VERSION, True, "Workspaces, panels, components"),
@@ -74,7 +74,7 @@ def describe(path: Path) -> tuple[int, int, str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dist", default=str(ROOT / "dist" / "VSL"))
+    parser.add_argument("--dist", default=str(ROOT / "dist" / "LVX"))
     parser.add_argument("--out", default="")
     parser.add_argument("--dev", action="store_true",
                         help="verify a source checkout; the built executable is not expected")
@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
     contents = "_internal" if (dist / "_internal").is_dir() else "."
 
     def dist_path(relative: str) -> Path:
-        if relative in ("VSL.exe", "_internal"):
+        if relative in ("LVX.exe", "_internal"):
             return dist / relative
         return dist / contents / relative
 
@@ -97,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
     for name, category, relative, version, required, purpose in COMPONENTS:
         path = dist_path(relative)
         if not path.exists():
-            if required and not (args.dev and relative == "VSL.exe"):
+            if required and not (args.dev and relative == "LVX.exe"):
                 missing.append(relative)
             entries.append({
                 "name": name, "category": category, "path": path.relative_to(dist).as_posix(),
@@ -118,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
 
     manifest = {
         "schemaVersion": 1,
-        "product": "VSL",
+        "product": "LVX",
         "version": VERSION,
         "platform": "windows-x64",
         "dist": str(dist),

@@ -281,7 +281,27 @@ class AsrStartup(QObject):
                 self._detail = detail
             self.changed.emit()
 
+    @staticmethod
+    def _prewarm_semantic() -> None:
+        """Load the semantic pack while the startup screen waits on the model.
+
+        ``Tokenizer.from_file`` holds the GIL for ~1 s on the reference i5.
+        Run lazily inside the first live search, that pause landed right after
+        the first transcript; here it overlaps the Nemotron server load, which
+        runs in another process.
+        """
+
+        def work() -> None:
+            try:
+                from ..retrieval import semantic
+                semantic.index().ensure()
+            except Exception:  # noqa: BLE001 - the live search reports real errors
+                log.debug("semantic prewarm failed", exc_info=True)
+
+        threading.Thread(target=work, name="vsl-semantic-prewarm", daemon=True).start()
+
     def _run(self, stop: threading.Event) -> None:
+        self._prewarm_semantic()
         try:
             self._publish(
                 active=True, failed=False, ready=False, stage=0,

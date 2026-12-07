@@ -64,6 +64,16 @@ _BARE_CHAPTER = re.compile(rf"^{_POLITE}(?:the\s+)?chapter\s+{_NUMBER}$",
 _BARE_VERSE = re.compile(rf"^{_POLITE}(?:the\s+)?verse\s+{_NUMBER}$",
                          re.IGNORECASE)
 _BARE_NUMBER = re.compile(rf"^{_NUMBER}$", re.IGNORECASE)
+#: "chapter twenty six verse two (to five)", "twenty eight verse thirteen":
+#: a chapter and verse with the book left out, as a whole utterance. The book
+#: on screen supplies it. A range starts at its first verse.
+_CHAPTER_VERSE = re.compile(
+    rf"^{_POLITE}(?:(?:go\s+to|turn\s+to|open|read|give\s+me|show\s+me|show)\s+)?"
+    r"(?:the\s+)?(?:chapter\s+)?(?P<chapter>\d{1,3}|[a-z]+(?:[ -][a-z]+){0,2}?)"
+    r"\s+(?:verse|verses|versus)\s+(?P<number>\d{1,3}|[a-z]+(?:[ -][a-z]+){0,2}?)"
+    r"(?:\s+(?:to|through|and)\s+(?P<end>\d{1,3}|[a-z]+(?:[ -][a-z]+){0,2}))?$",
+    re.IGNORECASE,
+)
 _REFERENCE = re.compile(
     rf"^{_POLITE}{_REFERENCE_PREFIX}\s+(?:the\s+)?(?:book\s+of\s+)?(?P<reference>.+)$",
     re.IGNORECASE,
@@ -120,6 +130,7 @@ class NavigationCommand:
     spoken: str = ""
     reference: str = ""
     book: str = ""
+    chapter: int | None = None
 
     def as_dict(self) -> dict:
         return {
@@ -129,6 +140,7 @@ class NavigationCommand:
             "spoken": self.spoken,
             "reference": self.reference,
             "book": self.book,
+            "chapter": self.chapter,
         }
 
 
@@ -201,6 +213,15 @@ def parse_command(text: str) -> NavigationCommand | None:
     ):
         if pattern.fullmatch(phrase):
             return NavigationCommand(action=action, spoken=phrase)
+    # Before the chapter-only forms, whose number group would otherwise read
+    # "thirty one verse three" as one (invalid) chapter number.
+    match = _CHAPTER_VERSE.fullmatch(phrase)
+    if match:
+        chapter = _number(match.group("chapter"), spoken_digits=True)
+        verse = _number(match.group("number"))
+        if chapter is not None and verse is not None:
+            return NavigationCommand(action="go_to_chapter_verse", value=verse,
+                                     chapter=chapter, spoken=phrase)
     for pattern, action in ((_GO_VERSE, "go_to_verse"),
                             (_START_VERSE, "go_to_verse"),
                             (_GO_CHAPTER, "go_to_chapter")):

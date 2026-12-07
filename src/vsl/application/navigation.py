@@ -481,6 +481,30 @@ class ScriptureNavigation(QObject):
         return self._move_to_record(record, action=f"Chapter {number}")
 
     @Slot(str, result=bool)
+    def goToChapterVerse(self, chapter: int, verse: int) -> bool:
+        """A chapter and verse in the book on screen ("chapter 26 verse 2").
+
+        Preachers working through one book often leave its name out. A
+        chapter the book does not have is refused, so a reference meant for
+        another book never lands on a wrong verse here.
+        """
+
+        parts = _reference_parts(self._current)
+        if not parts:
+            self._set_status("No current book for a chapter and verse.")
+            return False
+        try:
+            chapter_number, verse_number = int(chapter), int(verse)
+        except (TypeError, ValueError):
+            self._set_status("That chapter or verse number is not valid.")
+            return False
+        record = self._store().verse(parts[0], chapter_number, verse_number)
+        if record is None:
+            self._set_status(f"{parts[0]} has no {chapter_number}:{verse_number}.")
+            return False
+        return self._move_to_record(
+            record, action=f"Chapter {chapter_number} verse {verse_number}")
+
     def goToReference(self, reference: str) -> bool:
         """Navigate to a validated full or chapter reference.
 

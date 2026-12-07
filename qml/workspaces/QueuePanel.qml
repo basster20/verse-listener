@@ -10,34 +10,82 @@ PanelFrame {
     // VSL header: pb-[20px] px-[16px] inside a py-[20px] panel = 54 px.
     headerInset: 3
 
-    headerRight: Item {
-        width: clearLabel.implicitWidth + clearIcon.width + 8
-        height: 20
+    empty: list.count === 0
+    emptyIcon: "layers"
+    emptyTitle: "Queue is empty"
+    emptyHint: "Add verses from detections to line them up. When several references are spoken together, the rest wait here."
 
-        Icon {
-            id: clearIcon
-            name: "close"
-            size: 12
-            color: Design.textPrimary
-            anchors.verticalCenter: parent.verticalCenter
+    headerRight: Row {
+        spacing: 16
+        height: Math.round(20 * Design.uiScale)
+
+        Item {
+            objectName: "queueNext"
+            visible: list.count > 0
+            width: nextLabel.implicitWidth + nextIcon.width + 8
+            height: parent.height
+
+            Icon {
+                id: nextIcon
+                name: "play"
+                size: 12
+                color: Design.textPrimary
+                anchors.verticalCenter: parent.verticalCenter
+            }
+
+            Text {
+                id: nextLabel
+                anchors.left: nextIcon.right
+                anchors.leftMargin: 4
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Present next"
+                color: Design.textPrimary
+                font.family: Design.uiFamily
+                font.pixelSize: Design.fontLabel
+                font.weight: Font.Medium
+            }
+
+            MouseArea {
+                id: nextArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: App.presentNextQueued()
+            }
+
+            ToolTip.visible: nextArea.containsMouse
+            ToolTip.text: "Present the first verse in the queue (Alt+N)"
         }
 
-        Text {
-            id: clearLabel
-            anchors.left: clearIcon.right
-            anchors.leftMargin: 4
-            anchors.verticalCenter: parent.verticalCenter
-            text: "Clear all"
-            color: Design.textPrimary
-            font.family: Design.uiFamily
-            font.pixelSize: 12
-            font.weight: Font.Medium
-        }
+        Item {
+            width: clearLabel.implicitWidth + clearIcon.width + 8
+            height: parent.height
 
-        MouseArea {
-            anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
-            onClicked: App.workspace.clearQueue()
+            Icon {
+                id: clearIcon
+                name: "close"
+                size: 12
+                color: Design.textPrimary
+                anchors.verticalCenter: parent.verticalCenter
+            }
+
+            Text {
+                id: clearLabel
+                anchors.left: clearIcon.right
+                anchors.leftMargin: 4
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Clear all"
+                color: Design.textPrimary
+                font.family: Design.uiFamily
+                font.pixelSize: Design.fontLabel
+                font.weight: Font.Medium
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: App.workspace.clearQueue()
+            }
         }
     }
 
@@ -72,7 +120,7 @@ PanelFrame {
                     text: row.modelData.reference.toUpperCase()
                     color: Design.textPrimary
                     font.family: Design.uiFamily
-                    font.pixelSize: 10
+                    font.pixelSize: Design.fontCaption
                     font.weight: Font.Medium
                 }
 
@@ -81,7 +129,7 @@ PanelFrame {
                     text: row.modelData.text
                     color: Design.textSecondary
                     font.family: Design.uiFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Design.fontLabel
                     lineHeight: 1.6
                     wrapMode: Text.WordWrap
                     maximumLineCount: 2
@@ -90,14 +138,26 @@ PanelFrame {
             }
 
             Rectangle {
+                anchors.fill: parent
+                z: -1
+                color: queueArea.containsMouse ? Design.surface1 : "transparent"
+                Behavior on color { ColorAnimation { duration: Design.motionFast; easing.type: Easing.OutCubic } }
+            }
+
+            Rectangle {
                 anchors.bottom: parent.bottom
-                width: parent.width
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: Design.panelPadding
+                anchors.rightMargin: Design.panelPadding
                 height: 1
-                color: Design.surface2
+                color: Design.surface1
             }
 
             MouseArea {
+                id: queueArea
                 anchors.fill: parent
+                hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: App.presentManualRow(row.modelData)
             }

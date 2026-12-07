@@ -87,7 +87,7 @@ def test_outdated_or_bad_values_are_ignored_per_field(data_dir: Path) -> None:
     assert layout.topColumns == pytest.approx(list(DEFAULT_TOP))
     assert layout.bottom == DEFAULT_BOTTOM
     assert layout.rightRows == DEFAULT_RIGHT_ROWS
-    assert "VSL default grid" in layout.message
+    assert "LVX default grid" in layout.message
 
 
 def test_pre_grid_layout_is_migrated_to_the_shared_row_boundary(data_dir: Path) -> None:
@@ -108,7 +108,7 @@ def test_pre_grid_layout_is_migrated_to_the_shared_row_boundary(data_dir: Path) 
     assert layout.outer == DEFAULT_OUTER
     assert layout.leftRows == DEFAULT_LEFT_ROWS
     assert layout.rightRows == layout.leftRows
-    assert "VSL default grid" in layout.message
+    assert "LVX default grid" in layout.message
 
 
 def test_top_columns_are_normalised_and_never_negative(data_dir: Path) -> None:

@@ -52,7 +52,8 @@ Item {
     Rectangle {
         anchors.fill: parent
         color: Design.bgDeep
-        opacity: 0.78
+        opacity: root.visible ? 0.72 : 0
+        Behavior on opacity { NumberAnimation { duration: Design.motionSlow; easing.type: Easing.OutCubic } }
 
         MouseArea {
             anchors.fill: parent
@@ -68,14 +69,23 @@ Item {
         height: Math.min(843, root.height - 64)
         // VSL ModalShell geometry: rounded-[20px], flat dark-150 fill,
         // 1 px dark-200 boundary (no gradient, no shadow).
-        radius: 20
+        radius: 16
         border.width: 1
-        border.color: Design.surface1
+        border.color: Design.buttonBorder
         clip: true
         objectName: "settingsSheetPanel"
         color: Design.bgPanel
 
-        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        // Same entrance as Modal: scale .97 -> 1, fade and a 6 px rise.
+        scale: root.visible ? 1 : 0.97
+        opacity: root.visible ? 1 : 0
+        transform: Translate {
+            y: root.visible ? 0 : 6
+            Behavior on y { NumberAnimation { duration: Design.motionSlow; easing.type: Easing.OutQuint } }
+        }
+        Behavior on scale { NumberAnimation { duration: Design.motionSlow; easing.type: Easing.OutQuint } }
+        Behavior on opacity { NumberAnimation { duration: Design.motionSlow; easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: Design.motionBase; easing.type: Easing.OutCubic } }
 
         Row {
             anchors.fill: parent
@@ -103,9 +113,9 @@ Item {
                         text: "Settings"
                         color: Design.textPrimary
                         font.family: Design.uiFamily
-                        font.pixelSize: 22
+                        font.pixelSize: Design.fontDisplay
                         font.weight: Font.DemiBold
-                        font.letterSpacing: -0.5
+                        font.letterSpacing: -0.5 * Design.trackingScale
                         bottomPadding: 16
                     }
 
@@ -120,7 +130,7 @@ Item {
                             readonly property bool active: root.page === index
 
                             width: navItems.width
-                            height: 44
+                            height: Math.round(44 * Design.uiScale)
 
                             Rectangle {
                                 anchors.fill: parent
@@ -145,7 +155,7 @@ Item {
                                     text: navRow.modelData.title
                                     color: navRow.active ? Design.accent : Design.textSecondary
                                     font.family: Design.uiFamily
-                                    font.pixelSize: 14
+                                    font.pixelSize: Design.fontTitle
                                     font.weight: navRow.active ? Font.Medium : Font.Normal
                                     anchors.verticalCenter: parent.verticalCenter
                                 }
@@ -171,7 +181,7 @@ Item {
 
                     Rectangle {
                         width: planLabel.implicitWidth + 24
-                        height: 28
+                        height: Math.round(28 * Design.uiScale)
                         radius: 14
                         color: Design.surface1
                         border.width: 1
@@ -180,10 +190,10 @@ Item {
                         Text {
                             id: planLabel
                             anchors.centerIn: parent
-                            text: "VSL Preview"
+                            text: "LVX Preview"
                             color: Design.textPrimary
                             font.family: Design.uiFamily
-                            font.pixelSize: 11
+                            font.pixelSize: Design.fontSmall
                             font.weight: Font.Medium
                         }
                     }
@@ -192,7 +202,7 @@ Item {
                         text: "Build " + App.version
                         color: Design.textTertiary
                         font.family: Design.uiFamily
-                        font.pixelSize: 10
+                        font.pixelSize: Design.fontCaption
                     }
                 }
             }
@@ -215,9 +225,9 @@ Item {
                         text: root.pages[root.page].title
                         color: Design.textPrimary
                         font.family: Design.uiFamily
-                        font.pixelSize: 22
+                        font.pixelSize: Design.fontDisplay
                         font.weight: Font.DemiBold
-                        font.letterSpacing: -0.5
+                        font.letterSpacing: -0.5 * Design.trackingScale
                     }
 
                     IconButton {
@@ -309,7 +319,7 @@ Item {
                                 text: "Colour theme"
                                 color: Design.textPrimary
                                 font.family: Design.uiFamily
-                                font.pixelSize: 15
+                                font.pixelSize: Design.fontHeading
                                 font.weight: Font.Medium
                             }
 
@@ -320,16 +330,31 @@ Item {
                                 text: "The theme changes the operator interface only. Scripture presentation themes and live outputs are untouched."
                                 color: Design.textSecondary
                                 font.family: Design.uiFamily
-                                font.pixelSize: 12
+                                font.pixelSize: Design.fontLabel
                                 lineHeight: 1.5
                                 wrapMode: Text.WordWrap
+                            }
+
+                            // Caption metrics reserve the description lines,
+                            // so every card in a row has the same height and
+                            // its name sits at the same baseline.
+                            FontMetrics {
+                                id: captionMetrics
+                                font.family: Design.uiFamily
+                                font.pixelSize: Design.fontCaption
                             }
 
                             Grid {
                                 id: themeGrid
                                 width: parent.width
-                                columns: width >= 590 ? 2 : 1
-                                spacing: 10
+                                // Three across from the 1280 px window up; the
+                                // name of the longest theme still fits a card.
+                                columns: width >= 740 ? 3 : width >= 500 ? 2 : 1
+                                spacing: 12
+
+                                readonly property int cardPadding: 10
+                                readonly property int cardWidth: Math.floor((width - spacing * (columns - 1)) / columns)
+                                readonly property int descriptionHeight: Math.ceil(captionMetrics.lineSpacing * 1.4) * 2
 
                                 Repeater {
                                     model: App.appearance.colourThemes
@@ -339,126 +364,190 @@ Item {
                                         required property var modelData
 
                                         readonly property bool active: App.appearance.colourTheme === modelData.id
-                                        readonly property int columns: themeGrid.columns
 
                                         objectName: "colourTheme:" + modelData.id
-                                        width: columns === 2 ? (themeGrid.width - themeGrid.spacing) / 2
-                                                            : themeGrid.width
-                                        height: 166
+                                        width: themeGrid.cardWidth
+                                        height: cardBody.implicitHeight + themeGrid.cardPadding * 2
                                         radius: 12
                                         border.width: active ? 2 : 1
                                         border.color: active ? Design.accent : Design.buttonBorder
-                                        // VSL selection cards are flat fills; the
-                                        // previous gradient tile was invented depth.
-                                        color: active ? Design.surface1 : Design.bgPanel
+                                        color: active || cardArea.containsMouse ? Design.surface1 : Design.bgPanel
 
-                                        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                        Accessible.role: Accessible.RadioButton
+                                        Accessible.name: modelData.name
+                                        Accessible.description: modelData.description
+                                        Accessible.checked: active
+
+                                        Behavior on color { ColorAnimation { duration: Design.motionBase; easing.type: Easing.OutCubic } }
 
                                         MouseArea {
+                                            id: cardArea
                                             anchors.fill: parent
+                                            hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: App.appearance.setColourTheme(themeCard.modelData.id)
                                         }
 
-                                        Item {
-                                            anchors.left: parent.left
-                                            anchors.right: parent.right
-                                            anchors.top: parent.top
-                                            anchors.margins: 10
-                                            height: 74
-                                            clip: true
+                                        Column {
+                                            id: cardBody
+                                            x: themeGrid.cardPadding
+                                            y: themeGrid.cardPadding
+                                            width: parent.width - themeGrid.cardPadding * 2
 
-                                            Rectangle {
-                                                anchors.fill: parent
-                                                radius: 8
-                                                color: themeCard.modelData.preview.background
-                                                border.width: 1
-                                                border.color: Design.borderSubtle
+                                            // The theme's gradient and pattern, with a
+                                            // miniature of its chrome on top of it.
+                                            Item {
+                                                id: swatch
+                                                width: parent.width
+                                                height: Math.round(width * 0.36)
+
+                                                ThemeArt {
+                                                    anchors.fill: parent
+                                                    radius: 8
+                                                    stops: themeCard.modelData.gradient
+                                                    pattern: themeCard.modelData.pattern
+                                                    patternScale: themeCard.modelData.patternScale
+                                                    strength: 0.42
+                                                    angle: 18
+                                                }
 
                                                 Rectangle {
-                                                    anchors.fill: parent
-                                                    anchors.margins: 8
-                                                    radius: 5
+                                                    anchors.right: parent.right
+                                                    anchors.bottom: parent.bottom
+                                                    anchors.margins: Math.round(parent.height * 0.12)
+                                                    width: Math.round(parent.width * 0.44)
+                                                    height: Math.round(parent.height * 0.62)
+                                                    radius: 6
                                                     color: themeCard.modelData.preview.panel
+                                                    border.width: 1
+                                                    border.color: themeCard.modelData.preview.button
+
+                                                    Rectangle {
+                                                        x: 8
+                                                        y: 8
+                                                        width: Math.round(parent.width * 0.46)
+                                                        height: 4
+                                                        radius: 2
+                                                        color: themeCard.modelData.preview.text
+                                                        opacity: 0.85
+                                                    }
+
+                                                    Rectangle {
+                                                        x: 8
+                                                        y: 16
+                                                        width: Math.round(parent.width * 0.3)
+                                                        height: 4
+                                                        radius: 2
+                                                        color: themeCard.modelData.preview.text
+                                                        opacity: 0.4
+                                                    }
 
                                                     Rectangle {
                                                         anchors.left: parent.left
-                                                        anchors.top: parent.top
                                                         anchors.bottom: parent.bottom
-                                                        anchors.margins: 6
-                                                        width: parent.width * 0.38
-                                                        radius: 4
+                                                        anchors.margins: 8
+                                                        width: Math.round(parent.width * 0.42)
+                                                        height: Math.round(parent.height * 0.34)
+                                                        radius: 3
                                                         color: themeCard.modelData.preview.nested
                                                     }
 
                                                     Rectangle {
                                                         anchors.right: parent.right
-                                                        anchors.top: parent.top
-                                                        anchors.margins: 6
-                                                        width: Math.max(34, parent.width * 0.26)
-                                                        height: 18
-                                                        radius: 5
-                                                        color: themeCard.modelData.preview.button
-                                                        border.width: 1
-                                                        border.color: themeCard.modelData.preview.accent
-                                                    }
-
-                                                    Rectangle {
-                                                        anchors.right: parent.right
                                                         anchors.bottom: parent.bottom
-                                                        anchors.margins: 6
-                                                        width: 20
-                                                        height: 5
-                                                        radius: 3
+                                                        anchors.margins: 8
+                                                        width: Math.round(parent.width * 0.34)
+                                                        height: Math.round(parent.height * 0.24)
+                                                        radius: height / 2
                                                         color: themeCard.modelData.preview.accent
                                                     }
                                                 }
+
+                                                // Selected: an accent check on the swatch, in
+                                                // place of the old "Active ·" text prefix that
+                                                // made the description reflow.
+                                                Rectangle {
+                                                    anchors.left: parent.left
+                                                    anchors.top: parent.top
+                                                    anchors.margins: 8
+                                                    width: Math.round(22 * Design.uiScale)
+                                                    height: width
+                                                    radius: width / 2
+                                                    color: Design.accent
+                                                    opacity: themeCard.active ? 1 : 0
+                                                    visible: opacity > 0
+
+                                                    Behavior on opacity { NumberAnimation { duration: Design.motionFast; easing.type: Easing.OutCubic } }
+
+                                                    Icon {
+                                                        anchors.centerIn: parent
+                                                        name: "check"
+                                                        size: Math.round(13 * Design.uiScale)
+                                                        color: "#ffffff"
+                                                    }
+                                                }
                                             }
-                                        }
 
-                                        Text {
-                                            anchors.left: parent.left
-                                            anchors.right: parent.right
-                                            anchors.top: parent.top
-                                            anchors.topMargin: 94
-                                            anchors.leftMargin: 12
-                                            anchors.rightMargin: 12
-                                            text: themeCard.modelData.name
-                                            color: Design.textPrimary
-                                            font.family: Design.uiFamily
-                                            font.pixelSize: 13
-                                            font.weight: Font.Medium
-                                            elide: Text.ElideRight
-                                        }
+                                            Item { width: 1; height: 10 }
 
-                                        Text {
-                                            anchors.left: parent.left
-                                            anchors.right: parent.right
-                                            anchors.bottom: parent.bottom
-                                            anchors.leftMargin: 12
-                                            anchors.rightMargin: 12
-                                            anchors.bottomMargin: 10
-                                            text: themeCard.active ? "Active · " + themeCard.modelData.description
-                                                                   : themeCard.modelData.description
-                                            color: themeCard.active ? Design.textSecondary : Design.textTertiary
-                                            font.family: Design.uiFamily
-                                            font.pixelSize: 10
-                                            lineHeight: 1.4
-                                            wrapMode: Text.WordWrap
-                                            maximumLineCount: 2
-                                            elide: Text.ElideRight
+                                            Text {
+                                                width: parent.width
+                                                text: themeCard.modelData.name
+                                                color: Design.textPrimary
+                                                font.family: Design.uiFamily
+                                                font.pixelSize: Design.fontBody
+                                                font.weight: Font.Medium
+                                                elide: Text.ElideRight
+                                            }
+
+                                            Item { width: 1; height: 3 }
+
+                                            // The box reserves two lines; the text itself is
+                                            // never height-bound, so only the line limit can
+                                            // shorten it.
+                                            Item {
+                                                width: parent.width
+                                                height: themeGrid.descriptionHeight
+
+                                                Text {
+                                                    width: parent.width
+                                                    text: themeCard.modelData.description
+                                                    color: themeCard.active ? Design.textSecondary : Design.textTertiary
+                                                    font.family: Design.uiFamily
+                                                    font.pixelSize: Design.fontCaption
+                                                    lineHeight: 1.4
+                                                    wrapMode: Text.WordWrap
+                                                    maximumLineCount: 2
+                                                    elide: Text.ElideRight
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
 
+                            Item { width: 1; height: 10 }
+
+                            SettingsRow {
+                                objectName: "themePatternRow"
+                                label: "Theme pattern"
+                                description: "Draws the colour theme's pattern faintly across the navigation bar and panels. Turn it off for plain surfaces."
+
+                                Toggle {
+                                    objectName: "themePatternToggle"
+                                    checked: App.appearance.patternEnabled
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    onToggled: function (checked) { App.appearance.setPatternEnabled(checked) }
+                                }
+                            }
+
                             Text {
                                 width: parent.width
-                                topPadding: 22
+                                topPadding: 26
                                 text: "Workspace display mode"
                                 color: Design.textPrimary
                                 font.family: Design.uiFamily
-                                font.pixelSize: 15
+                                font.pixelSize: Design.fontHeading
                                 font.weight: Font.Medium
                             }
 
@@ -469,7 +558,7 @@ Item {
                                 text: "Layout only. Switching modes leaves Bible selection, listening, outputs, Slides and Alerts running."
                                 color: Design.textSecondary
                                 font.family: Design.uiFamily
-                                font.pixelSize: 12
+                                font.pixelSize: Design.fontLabel
                                 lineHeight: 1.5
                                 wrapMode: Text.WordWrap
                             }
@@ -478,7 +567,9 @@ Item {
                                 id: modeGrid
                                 width: parent.width
                                 columns: width >= 590 ? 3 : 1
-                                spacing: 10
+                                spacing: 12
+
+                                readonly property int descriptionLines: columns === 3 ? 3 : 2
 
                                 Repeater {
                                     model: App.appearance.workspaceModes
@@ -491,57 +582,81 @@ Item {
 
                                         objectName: "workspaceMode:" + modelData.id
                                         width: modeGrid.columns === 3
-                                               ? (modeGrid.width - modeGrid.spacing * 2) / 3
+                                               ? Math.floor((modeGrid.width - modeGrid.spacing * 2) / 3)
                                                : modeGrid.width
-                                        height: modeGrid.columns === 3 ? 112 : 82
+                                        height: modeBody.implicitHeight + 28
                                         radius: 12
                                         border.width: active ? 2 : 1
                                         border.color: active ? Design.accent : Design.buttonBorder
-                                        color: active ? Design.surface1 : Design.bgPanel
+                                        color: active || modeArea.containsMouse ? Design.surface1 : Design.bgPanel
 
-                                        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                        Accessible.role: Accessible.RadioButton
+                                        Accessible.name: modelData.name
+                                        Accessible.description: modelData.description
+                                        Accessible.checked: active
+
+                                        Behavior on color { ColorAnimation { duration: Design.motionBase; easing.type: Easing.OutCubic } }
 
                                         MouseArea {
+                                            id: modeArea
                                             anchors.fill: parent
+                                            hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: App.appearance.setWorkspaceMode(modeCard.modelData.id)
                                         }
 
                                         Column {
-                                            anchors.fill: parent
-                                            anchors.margins: 12
-                                            spacing: 5
+                                            id: modeBody
+                                            x: 14
+                                            y: 14
+                                            width: parent.width - 28
+                                            spacing: 6
 
-                                            Row {
+                                            // Icon and name share one centre line.
+                                            Item {
                                                 width: parent.width
-                                                spacing: 7
+                                                height: Math.max(modeIcon.height, modeName.implicitHeight)
 
                                                 Icon {
+                                                    id: modeIcon
+                                                    anchors.left: parent.left
+                                                    anchors.verticalCenter: parent.verticalCenter
                                                     name: modeCard.modelData.id === "standard" ? "grid"
                                                         : modeCard.modelData.id === "focus" ? "maximize" : "minus"
-                                                    size: 14
+                                                    size: Math.round(15 * Design.uiScale)
                                                     color: modeCard.active ? Design.accent : Design.textSecondary
                                                 }
 
                                                 Text {
+                                                    id: modeName
+                                                    anchors.left: modeIcon.right
+                                                    anchors.leftMargin: 8
+                                                    anchors.right: parent.right
+                                                    anchors.verticalCenter: parent.verticalCenter
                                                     text: modeCard.modelData.name
                                                     color: Design.textPrimary
                                                     font.family: Design.uiFamily
-                                                    font.pixelSize: 13
+                                                    font.pixelSize: Design.fontBody
                                                     font.weight: Font.Medium
+                                                    elide: Text.ElideRight
                                                 }
                                             }
 
-                                            Text {
+                                            Item {
                                                 width: parent.width
-                                                text: modeCard.modelData.description
-                                                color: Design.textTertiary
-                                                font.family: Design.uiFamily
-                                                font.pixelSize: 10
-                                                lineHeight: 1.45
-                                                wrapMode: Text.WordWrap
-                                                maximumLineCount: modeGrid.columns === 3 ? 3 : 2
-                                                elide: Text.ElideRight
+                                                height: Math.ceil(captionMetrics.lineSpacing * 1.45) * modeGrid.descriptionLines
+
+                                                Text {
+                                                    width: parent.width
+                                                    text: modeCard.modelData.description
+                                                    color: Design.textTertiary
+                                                    font.family: Design.uiFamily
+                                                    font.pixelSize: Design.fontCaption
+                                                    lineHeight: 1.45
+                                                    wrapMode: Text.WordWrap
+                                                    maximumLineCount: modeGrid.descriptionLines
+                                                    elide: Text.ElideRight
+                                                }
                                             }
                                         }
                                     }
@@ -555,7 +670,7 @@ Item {
                                       + " · " + App.appearance.workspaceModeName
                                 color: Design.textTertiary
                                 font.family: Design.uiFamily
-                                font.pixelSize: 10
+                                font.pixelSize: Design.fontCaption
                                 wrapMode: Text.WordWrap
                             }
                         }
@@ -568,8 +683,9 @@ Item {
                             SettingsRow {
                                 label: "Semantic detection"
                                 description: App.ui.semanticMode === "auto"
-                                             ? "Auto sends an eligible semantic or quotation candidate to the shared presentation. Explicit references have their own mode."
-                                             : "Manual: semantic candidates are retrieved but never sent automatically. Select a row and press Present."
+                                             ? "Auto: the top 5 matches are listed as you speak, and the best one goes live only when its match reaches "
+                                               + App.ui.semanticThreshold + "% and clearly beats the next verse. Explicit references have their own mode."
+                                             : "Manual: the top 5 matches are listed but never sent automatically. Select a row and press Present."
 
                                 Row {
                                     spacing: 2
@@ -583,7 +699,7 @@ Item {
                                             required property string modelData
                                             readonly property bool active: modelData.toLowerCase() === App.ui.semanticMode
                                             width: modeLabel.implicitWidth + 26
-                                            height: 32
+                                            height: Math.round(32 * Design.uiScale)
 
                                             Rectangle {
                                                 anchors.fill: parent
@@ -597,7 +713,7 @@ Item {
                                                 text: modeItem.modelData
                                                 color: modeItem.active ? Design.textPrimary : Design.textTertiary
                                                 font.family: Design.uiFamily
-                                                font.pixelSize: 12
+                                                font.pixelSize: Design.fontLabel
                                                 font.weight: Font.Medium
                                             }
 
@@ -607,6 +723,27 @@ Item {
                                                 onClicked: App.ui.setSemanticMode(modeItem.modelData.toLowerCase())
                                             }
                                         }
+                                    }
+                                }
+                            }
+
+                            SettingsRow {
+                                label: "Auto-send threshold"
+                                description: "How close a paraphrase or quotation must match a verse before Auto sends it. "
+                                             + "Word-for-word quotes match 100%; close paraphrases 70–80%; ordinary talk stays below about 67%. "
+                                             + "Higher is stricter."
+
+                                Select {
+                                    objectName: "semanticThresholdSelect"
+                                    width: Math.round(110 * Design.uiScale)
+                                    fieldHeight: Math.round(36 * Design.uiScale)
+                                    height: Math.round(36 * Design.uiScale)
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    options: App.ui.semanticThresholdOptions
+                                    value: String(App.ui.semanticThreshold)
+                                    onSelected: function (value) {
+                                        App.ui.setSemanticThreshold(parseInt(value))
+                                        App.notify("Auto-send threshold: " + value + "%")
                                     }
                                 }
                             }
@@ -629,7 +766,7 @@ Item {
                                             required property string modelData
                                             readonly property bool active: modelData.toLowerCase() === App.ui.explicitMode
                                             width: explicitModeLabel.implicitWidth + 26
-                                            height: 32
+                                            height: Math.round(32 * Design.uiScale)
 
                                             Rectangle {
                                                 anchors.fill: parent
@@ -643,7 +780,7 @@ Item {
                                                 text: explicitModeItem.modelData
                                                 color: explicitModeItem.active ? Design.textPrimary : Design.textTertiary
                                                 font.family: Design.uiFamily
-                                                font.pixelSize: 12
+                                                font.pixelSize: Design.fontLabel
                                                 font.weight: Font.Medium
                                             }
 
@@ -662,9 +799,9 @@ Item {
                                 description: "Used by the Bible browser, retrieval and presentation."
 
                                 Select {
-                                    width: 230
-                                    fieldHeight: 36
-                                    height: 36
+                                    width: Math.round(230 * Design.uiScale)
+                                    fieldHeight: Math.round(36 * Design.uiScale)
+                                    height: Math.round(36 * Design.uiScale)
                                     anchors.verticalCenter: parent.verticalCenter
                                     options: App.workspace.bibleTranslationOptions
                                     value: App.workspace.bibleTranslation.toLowerCase()
@@ -717,7 +854,7 @@ Item {
                                         text: modelData.width + " × " + modelData.height
                                         color: Design.textSecondary
                                         font.family: Design.uiFamily
-                                        font.pixelSize: 12
+                                        font.pixelSize: Design.fontLabel
                                         anchors.verticalCenter: parent.verticalCenter
                                     }
                                 }
@@ -725,7 +862,7 @@ Item {
 
                             SettingsRow {
                                 label: "Displays"
-                                description: "Windows opened by VSL can be moved between displays from the Outputs sheet."
+                                description: "Windows opened by LVX can be moved between displays from the Outputs sheet."
 
                                 Row {
                                     spacing: 8
@@ -769,9 +906,9 @@ Item {
 
                                     Select {
                                         objectName: "audioMicrophone"
-                                        width: 230
-                                        fieldHeight: 36
-                                        height: 36
+                                        width: Math.round(230 * Design.uiScale)
+                                        fieldHeight: Math.round(36 * Design.uiScale)
+                                        height: Math.round(36 * Design.uiScale)
                                         options: root.asr.microphoneOptions
                                         value: root.asr.microphoneIndex
                                         enabled: !root.asr.listening && !root.asr.channelTestActive
@@ -795,20 +932,26 @@ Item {
                                          || (root.asr.inputChannelCount === 1
                                              && !root.asr.inputChannelValid)
                                 label: "Production input channel"
-                                description: root.asr.inputDeviceStatus
-                                             + " · one physical channel is isolated before transcription."
+                                description: (root.asr.inputChannelNotice !== ""
+                                              ? root.asr.inputChannelNotice
+                                              : root.asr.inputDeviceStatus
+                                                + (root.asr.listening
+                                                   ? " · switches live; only this channel is transcribed."
+                                                   : " · one physical channel is isolated before transcription."))
+                                             + (root.asr.inputPathNote !== "" ? "\n" + root.asr.inputPathNote : "")
 
                                 Select {
                                     objectName: "audioChannel"
-                                    width: 230
-                                    fieldHeight: 36
-                                    height: 36
+                                    width: Math.round(230 * Design.uiScale)
+                                    fieldHeight: Math.round(36 * Design.uiScale)
+                                    height: Math.round(36 * Design.uiScale)
                                     options: root.asr.inputChannelOptions
                                     value: root.asr.inputChannelNumber
-                                    enabled: !root.asr.listening && !root.asr.channelTestActive
+                                    enabled: root.asr.inputChannelEditable
                                     onSelected: function (value) {
                                         if (!root.asr.selectInputChannel(value))
-                                            App.notify("Choose an available input channel")
+                                            App.notify(root.asr.inputChannelNotice
+                                                       || "Choose an available input channel")
                                     }
                                 }
                             }
@@ -819,7 +962,7 @@ Item {
 
                                 ValueSlider {
                                     objectName: "micSensitivity"
-                                    width: 294
+                                    width: Math.round(294 * Design.uiScale)
                                     anchors.verticalCenter: parent.verticalCenter
                                     value: root.asr.micSensitivity
                                     from: 0
@@ -849,12 +992,14 @@ Item {
                             SettingsRow {
                                 label: "Test microphone"
                                 description: root.asr.micCheck.status === "signal"
-                                             ? "Audio reached VSL during the one-second check."
+                                             ? "Audio reached LVX during the one-second check."
                                              : root.asr.micCheck.status === "silence"
-                                               ? (root.asr.micCheck.hint || "No audio reached VSL. Check mute, permissions and the selected device.")
+                                               ? (root.asr.micCheck.hint || "No audio reached LVX. Check mute, permissions and the selected device.")
                                                : root.asr.micCheck.status === "unavailable"
                                                  ? (root.asr.micCheck.error || "The capture device is unavailable.")
-                                                 : "Measures one second from the selected device; never changes Windows settings."
+                                                 : root.asr.inputChannelCount > 1
+                                                   ? "Measures one second of the device's mono signal, not one channel; use Channel testing to check each input."
+                                                   : "Measures one second from the selected device; never changes Windows settings."
 
                                 AppButton {
                                     label: root.asr.micCheck.status === "signal" ? "Tested" : "Test input"
@@ -873,7 +1018,9 @@ Item {
                                              ? root.asr.channelTestError
                                              : root.asr.channelTestActive
                                                ? "Speak into each microphone; only the selected production channel enters transcription."
-                                               : "Measure every physical input independently. Testing owns the one capture stream."
+                                               : root.asr.listening
+                                                 ? "Live meters below show every physical input while listening."
+                                                 : "Measure every physical input independently. Testing owns the one capture stream."
 
                                 AppButton {
                                     objectName: "audioChannelTest"
@@ -894,32 +1041,51 @@ Item {
                             }
 
                             Column {
+                                id: channelMeters
                                 objectName: "audioChannelMeters"
                                 width: parent.width
-                                visible: root.asr.channelTestActive
+                                visible: root.asr.channelMetersActive
                                 spacing: 8
                                 topPadding: 4
                                 bottomPadding: 12
 
+                                // Production meters are polled only while they
+                                // are on screen (effective visibility, so a
+                                // closed overlay or another page stops them).
+                                onVisibleChanged: root.asr.setChannelMetersWatched(visible)
+                                Component.onCompleted: root.asr.setChannelMetersWatched(visible)
+                                Component.onDestruction: root.asr.setChannelMetersWatched(false)
+
+                                Text {
+                                    objectName: "audioChannelDuplicateWarning"
+                                    width: parent.width
+                                    visible: text !== ""
+                                    text: root.asr.channelDuplicateWarning
+                                    wrapMode: Text.WordWrap
+                                    color: "#e0a37d"
+                                    font.family: Design.uiFamily
+                                    font.pixelSize: Design.fontSmall
+                                }
+
                                 Repeater {
-                                    model: root.asr.channelMetrics
+                                    model: channelMeters.visible ? root.asr.channelMetrics : []
 
                                     delegate: Row {
                                         required property var modelData
                                         width: parent.width
-                                        height: 30
+                                        height: Math.round(30 * Design.uiScale)
                                         spacing: 10
 
                                         Text {
-                                            width: 88
-                                            text: modelData.label
-                                            color: Design.textSecondary
+                                            width: Math.round(88 * Design.uiScale)
+                                            text: modelData.selected ? modelData.label + " ●" : modelData.label
+                                            color: modelData.selected ? Design.accent : Design.textSecondary
                                             font.family: Design.uiFamily
-                                            font.pixelSize: 12
+                                            font.pixelSize: Design.fontLabel
                                         }
 
                                         Rectangle {
-                                            width: 210
+                                            width: Math.round(210 * Design.uiScale)
                                             height: 8
                                             radius: 4
                                             color: Design.surface1
@@ -936,19 +1102,21 @@ Item {
                                         }
 
                                         Text {
-                                            width: 92
-                                            text: modelData.active ? "Active"
+                                            width: Math.round(92 * Design.uiScale)
+                                            text: modelData.duplicateOf > 0 ? "Same as Ch " + modelData.duplicateOf
+                                                  : modelData.active ? "Active"
                                                   : modelData.silent ? "Silent" : "Quiet"
-                                            color: modelData.active ? Design.success : Design.textTertiary
+                                            color: modelData.duplicateOf > 0 ? "#e0a37d"
+                                                   : modelData.active ? Design.success : Design.textTertiary
                                             font.family: Design.uiFamily
-                                            font.pixelSize: 11
+                                            font.pixelSize: Design.fontSmall
                                         }
 
                                         Text {
                                             text: modelData.levelDb.toFixed(1) + " dB"
                                             color: Design.textTertiary
                                             font.family: Design.uiFamily
-                                            font.pixelSize: 11
+                                            font.pixelSize: Design.fontSmall
                                         }
                                     }
                                 }
@@ -966,8 +1134,69 @@ Item {
                             }
 
                             SettingsRow {
+                                label: "Speech acceleration"
+                                description: root.asr.accelerationDescription
+
+                                Row {
+                                    spacing: 2
+                                    anchors.verticalCenter: parent.verticalCenter
+
+                                    Repeater {
+                                        model: [
+                                            { value: "cpu", label: "CPU" },
+                                            { value: "nvidia", label: "NVIDIA GPU" }
+                                        ]
+
+                                        delegate: Item {
+                                            id: accelItem
+                                            required property var modelData
+                                            readonly property bool active: modelData.value === root.asr.speechAcceleration
+                                            // NVIDIA needs the card and its runtime; CPU is always available.
+                                            readonly property bool usable: modelData.value === "cpu"
+                                                                           || (root.asr.accelerationStatus.gpuFound === true
+                                                                               && root.asr.accelerationStatus.runtimeInstalled === true)
+                                            objectName: "speechAcceleration:" + modelData.value
+                                            width: accelLabel.implicitWidth + 26
+                                            height: Math.round(32 * Design.uiScale)
+                                            opacity: usable ? 1.0 : 0.45
+
+                                            Rectangle {
+                                                anchors.fill: parent
+                                                radius: 8
+                                                color: accelItem.active ? Design.surface3 : "transparent"
+                                            }
+
+                                            Text {
+                                                id: accelLabel
+                                                anchors.centerIn: parent
+                                                text: accelItem.modelData.label
+                                                color: accelItem.active ? Design.textPrimary : Design.textTertiary
+                                                font.family: Design.uiFamily
+                                                font.pixelSize: Design.fontLabel
+                                                font.weight: Font.Medium
+                                            }
+
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                enabled: accelItem.usable
+                                                cursorShape: accelItem.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                                onClicked: {
+                                                    var wasActive = accelItem.active
+                                                    var label = accelItem.modelData.label
+                                                    if (root.asr.setSpeechAcceleration(accelItem.modelData.value)
+                                                            && !wasActive)
+                                                        App.notify("Speech acceleration: " + label
+                                                                   + " · applies the next time LVX starts")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            SettingsRow {
                                 label: "Windows audio enhancements"
-                                description: "VSL never changes Windows settings. If speech cuts out, open Settings → System → Sound, select this microphone and turn Audio enhancements off manually."
+                                description: "LVX never changes Windows settings. If speech cuts out, open Settings → System → Sound, select this microphone and turn Audio enhancements off manually."
 
                                 AppButton {
                                     label: "Open Sound settings"
@@ -1018,7 +1247,7 @@ Item {
                                     text: "COMMANDS"
                                     color: Design.textTertiary
                                     font.family: Design.uiFamily
-                                    font.pixelSize: 11
+                                    font.pixelSize: Design.fontSmall
                                     font.weight: Font.Medium
                                     font.letterSpacing: 0.6
                                 }
@@ -1027,7 +1256,7 @@ Item {
                                     text: "Switch translation"
                                     color: Design.textPrimary
                                     font.family: Design.uiFamily
-                                    font.pixelSize: 13
+                                    font.pixelSize: Design.fontBody
                                     font.weight: Font.Medium
                                 }
 
@@ -1040,7 +1269,7 @@ Item {
                                         delegate: Rectangle {
                                             required property string modelData
                                             width: chipText.implicitWidth + 18
-                                            height: 30
+                                            height: Math.round(30 * Design.uiScale)
                                             radius: 8
                                             color: Design.surface1
                                             border.width: 1
@@ -1052,7 +1281,7 @@ Item {
                                                 text: modelData
                                                 color: Design.textSecondary
                                                 font.family: Design.uiFamily
-                                                font.pixelSize: 11
+                                                font.pixelSize: Design.fontSmall
                                             }
                                         }
                                     }
@@ -1078,7 +1307,7 @@ Item {
                                     text: "CUSTOM COMMANDS"
                                     color: Design.textTertiary
                                     font.family: Design.uiFamily
-                                    font.pixelSize: 11
+                                    font.pixelSize: Design.fontSmall
                                     font.weight: Font.Medium
                                     font.letterSpacing: 0.6
                                 }
@@ -1091,7 +1320,7 @@ Item {
                                         required property var modelData
                                         objectName: "customCommandRow:" + modelData.id
                                         width: parent.width
-                                        height: 56
+                                        height: Math.round(56 * Design.uiScale)
                                         radius: 8
                                         color: Design.surface1
                                         border.width: 1
@@ -1112,7 +1341,7 @@ Item {
                                                 text: "“" + customRow.modelData.phrase + "”"
                                                 color: Design.textPrimary
                                                 font.family: Design.uiFamily
-                                                font.pixelSize: 12
+                                                font.pixelSize: Design.fontLabel
                                                 font.weight: Font.Medium
                                                 elide: Text.ElideRight
                                             }
@@ -1127,7 +1356,7 @@ Item {
                                                          ? " → " + customRow.modelData.translation : "")
                                                 color: Design.textTertiary
                                                 font.family: Design.uiFamily
-                                                font.pixelSize: 10
+                                                font.pixelSize: Design.fontCaption
                                                 elide: Text.ElideRight
                                             }
                                         }
@@ -1154,7 +1383,7 @@ Item {
                                                 objectName: "customCommandDelete:" + customRow.modelData.id
                                                 icon: "trash"
                                                 iconSize: 14
-                                                buttonSize: 28
+                                                buttonSize: Math.round(28 * Design.uiScale)
                                                 tooltip: "Delete command"
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 onClicked: root.asr.removeCustomCommand(
@@ -1171,7 +1400,7 @@ Item {
                                     Field {
                                         id: customPhrase
                                         objectName: "customCommandPhrase"
-                                        height: 40
+                                        height: Math.round(40 * Design.uiScale)
                                         width: Math.max(120, parent.width
                                                         - commandAction.width
                                                         - customAdd.width - 16
@@ -1186,9 +1415,9 @@ Item {
                                     Select {
                                         id: commandAction
                                         objectName: "customCommandAction"
-                                        width: 150
-                                        height: 40
-                                        fieldHeight: 40
+                                        width: Math.round(150 * Design.uiScale)
+                                        height: Math.round(40 * Design.uiScale)
+                                        fieldHeight: Math.round(40 * Design.uiScale)
                                         options: root.asr.customCommandActions
                                         value: root.customAction
                                         onSelected: function (value) {
@@ -1199,8 +1428,8 @@ Item {
                                     Field {
                                         id: customTranslation
                                         objectName: "customCommandTranslation"
-                                        width: 84
-                                        height: 40
+                                        width: Math.round(84 * Design.uiScale)
+                                        height: Math.round(40 * Design.uiScale)
                                         visible: root.customAction === "switch_translation"
                                         placeholderText: "ESV"
                                         maximumLength: 32
@@ -1214,7 +1443,7 @@ Item {
                                         label: "Add"
                                         icon: "plus"
                                         compact: true
-                                        height: 40
+                                        height: Math.round(40 * Design.uiScale)
                                         enabled: customPhrase.text.trim() !== ""
                                                  && (root.customAction !== "switch_translation"
                                                      || customTranslation.text.trim() !== "")
@@ -1236,9 +1465,9 @@ Item {
 
                                 Select {
                                     objectName: "translationSelect"
-                                    width: 250
-                                    fieldHeight: 36
-                                    height: 36
+                                    width: Math.round(250 * Design.uiScale)
+                                    fieldHeight: Math.round(36 * Design.uiScale)
+                                    height: Math.round(36 * Design.uiScale)
                                     options: App.workspace.bibleTranslationOptions
                                     value: App.workspace.bibleTranslation.toLowerCase()
                                     onSelected: function (value) {
@@ -1265,7 +1494,7 @@ Item {
 
                             SettingsRow {
                                 label: "Available translations"
-                                description: "KJV and ASV are public domain. OYCB, BIUO and BSRK are bundled under CC BY-SA 4.0. ESV, NASB, NIV, NKJV and NLT are bundled in this prototype build for validation while clearance is handled separately; they are not part of a public release."
+                                description: "KJV and ASV are public domain. OYCB, BIUO and BSRK are bundled under CC BY-SA 4.0. ESV, NASB, NIV, NKJV and NLT are bundled under the publisher authorization recorded in the release notices; their copyright lines are retained and shown below."
 
                                 StatusPill {
                                     text: App.workspace.bibleTranslationOptions.length + " installed"
@@ -1314,7 +1543,7 @@ Item {
                                 text: "Bible text notices"
                                 color: Design.textPrimary
                                 font.family: Design.uiFamily
-                                font.pixelSize: 14
+                                font.pixelSize: Design.fontTitle
                                 font.weight: Font.Medium
                             }
 
@@ -1330,7 +1559,7 @@ Item {
                                           + (modelData.source ? "Source: " + modelData.source : "")
                                     color: Design.textTertiary
                                     font.family: Design.uiFamily
-                                    font.pixelSize: 10
+                                    font.pixelSize: Design.fontCaption
                                     lineHeight: 1.45
                                     wrapMode: Text.WordWrap
                                 }
@@ -1344,7 +1573,7 @@ Item {
 
                             SettingsRow {
                                 label: "Keyboard shortcuts"
-                                description: "Keyboard shortcuts are available throughout VSL."
+                                description: "Keyboard shortcuts are available throughout LVX."
                             }
 
                             Repeater {
@@ -1362,8 +1591,8 @@ Item {
                                     label: modelData.action
 
                                     Rectangle {
-                                        width: 52
-                                        height: 26
+                                        width: Math.round(52 * Design.uiScale)
+                                        height: Math.round(26 * Design.uiScale)
                                         radius: 6
                                         color: Design.keycap
                                         border.width: 1
@@ -1375,14 +1604,14 @@ Item {
                                             text: modelData.keys
                                             color: Design.textPrimary
                                             font.family: Design.uiFamily
-                                            font.pixelSize: 10
+                                            font.pixelSize: Design.fontCaption
                                         }
                                     }
                                 }
                             }
 
                             SettingsRow {
-                                label: "About VSL"
+                                label: "About LVX"
                                 description: "Scripture is rendered as live text over a composited background, never as a generated image. Preview and output share one presentation canvas."
                             }
                         }
@@ -1400,8 +1629,8 @@ Item {
                                 label: "Destination"
                                 description: App.feedbackConfigured
                                              ? "github.com/" + App.feedbackRepository
-                                               + " · VSL opens a prefilled issue; you review and submit it on GitHub."
-                                             : "Not configured. Set VSL_GITHUB_REPOSITORY (owner/repo) or add feedback.json with {\"repository\": \"owner/repo\"}. Nothing will be opened until then."
+                                               + " · LVX opens a prefilled issue; you review and submit it on GitHub."
+                                             : "Not configured. Set LVX_GITHUB_REPOSITORY (owner/repo) or add feedback.json with {\"repository\": \"owner/repo\"}. Nothing will be opened until then."
 
                                 StatusPill {
                                     text: App.feedbackConfigured ? "Configured" : "Configuration required"
@@ -1416,9 +1645,9 @@ Item {
 
                                 Select {
                                     objectName: "feedbackKind"
-                                    width: 200
-                                    fieldHeight: 36
-                                    height: 36
+                                    width: Math.round(200 * Design.uiScale)
+                                    fieldHeight: Math.round(36 * Design.uiScale)
+                                    height: Math.round(36 * Design.uiScale)
                                     anchors.verticalCenter: parent.verticalCenter
                                     value: feedbackPage.feedbackKind
                                     options: [
@@ -1437,8 +1666,8 @@ Item {
                                 Field {
                                     id: feedbackTitle
                                     objectName: "feedbackTitle"
-                                    width: 340
-                                    height: 40
+                                    width: Math.round(340 * Design.uiScale)
+                                    height: Math.round(40 * Design.uiScale)
                                     placeholderText: "Summary"
                                 }
                             }
@@ -1448,7 +1677,7 @@ Item {
                                 text: "Message"
                                 color: Design.textPrimary
                                 font.family: Design.uiFamily
-                                font.pixelSize: 15
+                                font.pixelSize: Design.fontHeading
                                 font.weight: Font.Medium
                             }
 
@@ -1467,7 +1696,7 @@ Item {
                                     anchors.margins: 14
                                     color: Design.textPrimary
                                     font.family: Design.uiFamily
-                                    font.pixelSize: 13
+                                    font.pixelSize: Design.fontBody
                                     wrapMode: TextEdit.Wrap
                                     clip: true
                                     selectByMouse: true
@@ -1481,14 +1710,14 @@ Item {
                                     text: "Describe the problem, the expected behaviour, or your suggestion."
                                     color: Design.textTertiary
                                     font.family: Design.uiFamily
-                                    font.pixelSize: 13
+                                    font.pixelSize: Design.fontBody
                                     wrapMode: Text.WordWrap
                                 }
                             }
 
                             SettingsRow {
                                 label: "Attach diagnostics"
-                                description: "Optional: VSL version, OS, renderer, model readiness. Never microphone audio, transcript, Bible history, account data or keys."
+                                description: "Optional: LVX version, OS, renderer, model readiness. Never microphone audio, transcript, Bible history, account data or keys."
 
                                 Toggle {
                                     checked: feedbackPage.attachDiagnostics
@@ -1512,7 +1741,7 @@ Item {
                                 }
 
                                 StatusPill {
-                                    text: "Nothing is submitted by VSL"
+                                    text: "Nothing is submitted by LVX"
                                     anchors.verticalCenter: parent.verticalCenter
                                 }
                             }

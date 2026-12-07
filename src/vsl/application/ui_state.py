@@ -18,6 +18,10 @@ ASPECTS: dict[str, float] = {
 FEATURES = ("scriptures", "slides", "themes")
 OVERLAYS = ("", "outputs", "settings", "alerts")
 SETTINGS_PAGES = 6
+#: Automatic-send thresholds offered for semantic and quotation matches, in
+#: percent. 70 is the measured default (see retrieval.engine).
+SEMANTIC_THRESHOLDS = (60, 65, 70, 75, 80, 85, 90)
+SEMANTIC_THRESHOLD_DEFAULT = 70
 
 
 class UiState(QObject):
@@ -32,6 +36,7 @@ class UiState(QObject):
     settingsPageChanged = Signal()
     displayModeChanged = Signal()
     explicitModeChanged = Signal()
+    semanticThresholdChanged = Signal()
 
     def __init__(self, parent: QObject | None = None,
                  preference_path: Path | None = None) -> None:
@@ -52,6 +57,7 @@ class UiState(QObject):
         # their own persisted preference.
         self._display_mode = "auto"
         self._explicit_mode = "auto"
+        self._semantic_threshold = SEMANTIC_THRESHOLD_DEFAULT
         self._load_preferences()
 
     # --------------------------------------------------------------- feature
@@ -182,6 +188,28 @@ class UiState(QObject):
     def setSemanticMode(self, mode: str) -> None:
         self.setDisplayMode(mode)
 
+    @Property(int, notify=semanticThresholdChanged)
+    def semanticThreshold(self) -> int:
+        """Percent a semantic/quotation match needs before Auto sends it."""
+
+        return self._semantic_threshold
+
+    @Property(list, constant=True)
+    def semanticThresholdOptions(self) -> list[dict]:
+        return [{"value": str(value), "label": f"{value}%"}
+                for value in SEMANTIC_THRESHOLDS]
+
+    @Slot(int)
+    def setSemanticThreshold(self, percent: int) -> None:
+        try:
+            value = int(percent)
+        except (TypeError, ValueError):
+            return
+        if 50 <= value <= 99 and value != self._semantic_threshold:
+            self._semantic_threshold = value
+            self._save_preferences()
+            self.semanticThresholdChanged.emit()
+
     @Property(str, notify=explicitModeChanged)
     def explicitMode(self) -> str:
         return self._explicit_mode
@@ -209,6 +237,12 @@ class UiState(QObject):
             self._display_mode = semantic
         if explicit in ("auto", "manual"):
             self._explicit_mode = explicit
+        try:
+            threshold = int(payload.get("semantic_threshold", SEMANTIC_THRESHOLD_DEFAULT))
+        except (TypeError, ValueError):
+            threshold = SEMANTIC_THRESHOLD_DEFAULT
+        if 50 <= threshold <= 99:
+            self._semantic_threshold = threshold
 
     def _save_preferences(self) -> None:
         if self._preference_path is None:
@@ -220,6 +254,7 @@ class UiState(QObject):
                 "schema_version": 1,
                 "semantic_mode": self._display_mode,
                 "explicit_mode": self._explicit_mode,
+                "semantic_threshold": self._semantic_threshold,
             }, indent=2) + "\n", encoding="utf-8")
             os.replace(temporary, self._preference_path)
         except OSError:

@@ -121,9 +121,13 @@ def test_automatic_presentation_rejects_missing_or_false_eligibility(qapp, data_
     controller = _controller(data_dir)
     controller.searchScriptures("put off the old man")
     row = dict(controller.workspace.retrievalRows[0])
-    assert row["autoEligible"] is None
     before = controller.presentation.revision
 
+    # A word-for-word quotation is now eligible on its own merits; a caller
+    # that strips or forges the flag still gets no automatic presentation.
+    row.pop("autoEligible", None)
+    assert controller.presentAutomatic(row) is False
+    row["autoEligible"] = None
     assert controller.presentAutomatic(row) is False
     assert controller.presentation.revision == before
 
@@ -261,7 +265,9 @@ def _present_semantic(controller: AppController, query: str) -> dict:
     result = RetrievalEngine().search(query, path="semantic")
     assert result["ok"] is True
     row = dict(result["candidates"][0])
-    assert row["autoEligible"] is None
+    # Semantic rows now carry an explicit threshold decision, never "unknown";
+    # a manual presentation does not depend on it either way.
+    assert row["autoEligible"] in (True, False)
     assert controller.presentManualRow(row) is True
     return row
 

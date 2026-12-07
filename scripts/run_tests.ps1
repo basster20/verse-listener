@@ -1,4 +1,4 @@
-# Run the VSL test suite headlessly (no display, software Qt backend).
+# Run the LVX test suite headlessly (no display, software Qt backend).
 param([string[]]$Extra = @())
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot

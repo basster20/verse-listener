@@ -21,6 +21,34 @@ TARGET_RATE = capture.SAMPLE_RATE
 TARGET_BLOCK = capture.BLOCK
 _PCM_BYTES = TARGET_BLOCK * 2
 
+#: PortAudio host APIs that capture through the Windows shared audio engine.
+#: The engine converts every stream to the endpoint's mix format and runs the
+#: driver's processing objects first, so the channels of a multichannel
+#: endpoint can arrive as copies or mixes made before VSL receives them.
+#: (PortAudio opens WASAPI in shared mode unless asked otherwise; the module
+#: does not ask.)
+SHARED_ENGINE_HOSTAPIS = frozenset({"MME", "Windows DirectSound", "Windows WASAPI"})
+#: Host APIs that hand over the driver's channels without the shared engine.
+DIRECT_HOSTAPIS = frozenset({"Windows WDM-KS", "ASIO"})
+
+
+def input_path(hostapi: str) -> str:
+    """``"shared"``, ``"direct"`` or ``""`` (unknown) for a host API name."""
+
+    name = str(hostapi or "")
+    if name in SHARED_ENGINE_HOSTAPIS:
+        return "shared"
+    if name in DIRECT_HOSTAPIS:
+        return "direct"
+    return ""
+
+
+def hostapi_label(hostapi: str) -> str:
+    """Short operator-facing host API name: ``Windows WASAPI`` -> ``WASAPI``."""
+
+    name = str(hostapi or "")
+    return name[len("Windows "):] if name.startswith("Windows ") else name
+
 
 def _on_state(callback: Optional[Callable[..., None]], phase: str, note: str = "") -> None:
     if callback is None:
@@ -131,6 +159,16 @@ class ChannelCapture:
         self._suppressor = capture.dsp.NoiseSuppressor(TARGET_RATE)
         self._closed = threading.Event()
         self._diagnostic_failures = 0
+        # Runtime channel switching.  The module tags every packet with the
+        # selection generation it was routed under; ``_live_generation`` is the
+        # newest one seen, and ``_generation_channels`` records which channel
+        # each generation this adapter requested must carry.
+        self._selection_lock = threading.Lock()
+        self._live_generation = 0
+        self._generation_channels: dict[int, int] = {}
+        self.switches = 0
+        self.stale_packets = 0
+        self.discarded_switch_bytes = 0
 
     def blocks(self, stop):
         """Yield processed mono PCM16 blocks until ``stop`` is set."""
@@ -157,6 +195,10 @@ class ChannelCapture:
                 )
             if service.selected_channel != self.channel_index:
                 service.select_channel(self.channel_index)
+            generation = getattr(service, "selection_generation", None)
+            if isinstance(generation, int) and generation > 0:
+                with self._selection_lock:
+                    self._generation_channels[generation] = self.channel_index
             consumer = service.add_audio_consumer(queue_size=16, drop_oldest=True)
             self._consumer = consumer
             self.metadata = {
@@ -184,12 +226,35 @@ class ChannelCapture:
                     self._check_health(service, last_reconnect)
                     last_reconnect = self.reconnects
                     continue
+                generation = int(getattr(packet, "generation", 0) or 0)
+                with self._selection_lock:
+                    if generation < self._live_generation:
+                        # Routed before a switch the module has since made:
+                        # it belongs to the previous channel.  Never deliver it.
+                        self.stale_packets += 1
+                        continue
+                    boundary = 0 < self._live_generation < generation
+                    self._live_generation = generation
+                    expected = self._generation_channels.get(generation)
+                    if expected is None and not self.switches:
+                        expected = self.channel_index
+                if boundary:
+                    # First packet of a new selection: the partial 100 ms block
+                    # still holds the previous channel's samples and the noise
+                    # gate its envelope.  Drop both so no block mixes channels.
+                    self.discarded_switch_bytes += len(pending)
+                    pending.clear()
+                    self._suppressor.reset()
+                    trace.record(
+                        "channel_switch_boundary", generation=generation,
+                        source_channel=packet.source_channel_index,
+                    )
                 self.last_packet = packet
-                if packet.source_channel_index != self.channel_index:
+                if expected is not None and packet.source_channel_index != expected:
                     raise RuntimeError(
                         "channel router returned channel "
                         f"{packet.source_channel_index + 1}, expected "
-                        f"{self.channel_index + 1}"
+                        f"{expected + 1}"
                     )
                 pcm = capture._apply_gain(packet.bytes, self.gain)
                 if self.noise_suppression:
@@ -270,6 +335,66 @@ class ChannelCapture:
 
     close = abort
 
+    def select_channel(self, channel_index: int) -> dict:
+        """Switch the production channel while capture runs (zero-based).
+
+        The module performs the switch between two captured blocks: it
+        flushes its queued packets of the old channel, resets its resampler
+        and tags every later packet with a new selection generation.  This
+        adapter then drops anything still carrying an older generation, plus
+        the partial 100 ms block it was coalescing, so every block handed to
+        the listener comes from exactly one channel.  Blocking for at most
+        one capture block; call it off the GUI thread.
+        """
+
+        service = self._service
+        session = self.session
+        if service is None or session is None or self._closed.is_set():
+            raise RuntimeError("channel capture is not running")
+        index = int(channel_index)
+        channels = int(getattr(session, "channels", 0) or 0)
+        if index < 0 or index >= channels:
+            raise ValueError(
+                f"Channel {index + 1} is unavailable; the input exposes "
+                f"{channels} channel(s)"
+            )
+        with self._selection_lock:
+            # Counted before the module switches: its first new-generation
+            # packet can reach the capture thread before the generation is
+            # recorded below, and must then be taken on the module's word
+            # rather than checked against the old channel.
+            self.switches += 1
+        event = service.select_channel(index)
+        generation = int(getattr(event, "generation", 0) or 0)
+        with self._selection_lock:
+            if generation > 0:
+                self._generation_channels[generation] = index
+                # Generations older than the live one can no longer arrive.
+                for old in [g for g in self._generation_channels if g < generation]:
+                    del self._generation_channels[old]
+            self.channel_index = index
+        self.metadata["selected_channel_index"] = index
+        self.metadata["selected_channel_number"] = index + 1
+        trace.record("channel_switch_requested", channel=index, generation=generation)
+        return {
+            "channel": index,
+            "generation": generation,
+            "flushed_packets": int(getattr(event, "flushed_packets", 0) or 0),
+        }
+
+    def channel_metrics(self) -> dict:
+        """Independent meters of every channel of the open session.
+
+        Measured by the module on the raw multichannel blocks, before any
+        channel is extracted, so they show which microphone each channel
+        carries while the selected one is being transcribed.
+        """
+
+        service = self._service
+        if service is None:
+            return {}
+        return service.get_channel_metrics()
+
     def set_noise_suppression(self, enabled: bool) -> None:
         value = bool(enabled)
         if value == self.noise_suppression:
@@ -278,13 +403,26 @@ class ChannelCapture:
         self._suppressor.reset()
 
     def diagnostics(self) -> dict:
+        switching = {
+            "switches": self.switches,
+            "live_generation": self._live_generation,
+            "stale_packets_dropped": self.stale_packets,
+            "switch_bytes_discarded": self.discarded_switch_bytes,
+        }
         service = self._service
         if service is None:
-            return dict(self.metadata)
+            return {**self.metadata, **switching}
         try:
-            return {**self.metadata, "module": service.diagnostics()}
+            return {**self.metadata, **switching, "module": service.diagnostics()}
         except Exception:  # noqa: BLE001
-            return dict(self.metadata)
+            return {**self.metadata, **switching}
 
 
-__all__ = ["ChannelCapture", "channel_router_config"]
+__all__ = [
+    "DIRECT_HOSTAPIS",
+    "SHARED_ENGINE_HOSTAPIS",
+    "ChannelCapture",
+    "channel_router_config",
+    "hostapi_label",
+    "input_path",
+]

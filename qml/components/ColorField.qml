@@ -17,8 +17,8 @@ Item {
 
     signal picked(color color)
 
-    implicitHeight: 40
-    implicitWidth: 160
+    implicitHeight: Math.round(40 * Design.uiScale)
+    implicitWidth: Math.round(160 * Design.uiScale)
     activeFocusOnTab: true
 
     readonly property bool hovered: area.containsMouse
@@ -35,13 +35,13 @@ Item {
         border.width: 1
         border.color: root.activeFocus ? Design.focusRing
                       : (root.hovered ? Design.buttonBorder : Design.borderSubtle)
-        Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        Behavior on border.color { ColorAnimation { duration: Design.motionBase; easing.type: Easing.OutCubic } }
     }
 
     Rectangle {
         id: swatch
-        width: 24
-        height: 24
+        width: Math.round(24 * Design.uiScale)
+        height: Math.round(24 * Design.uiScale)
         radius: 5
         anchors.left: parent.left
         anchors.leftMargin: 8
@@ -61,9 +61,9 @@ Item {
         color: Design.textPrimary
         elide: Text.ElideRight
         font.family: Design.uiFamily
-        font.pixelSize: 12
+        font.pixelSize: Design.fontLabel
         font.weight: Font.Medium
-        font.letterSpacing: -0.12
+        font.letterSpacing: -0.12 * Design.trackingScale
     }
 
     Text {
@@ -75,7 +75,7 @@ Item {
         visible: root.width >= 130
         color: Design.textTertiary
         font.family: Design.uiFamily
-        font.pixelSize: 9
+        font.pixelSize: Design.fontMicro
         font.letterSpacing: 0.5
     }
 

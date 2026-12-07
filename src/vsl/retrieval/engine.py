@@ -22,6 +22,7 @@ rather than the UI.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 
@@ -47,6 +48,31 @@ from .reference import (
     REFERENCE_VALID,
     classify_reference,
 )
+from . import reference_list
+
+
+#: Default automatic-send threshold for semantic and quotation matches, on the
+#: same 0..1 scale the operator sees as a percentage. A semantic match's value
+#: is the cosine similarity between the transcript and the verse; a quotation's
+#: is the share of the transcript found in the verse. Measured on the reference
+#: corpus: ordinary sermon talk stays below about 0.67, close paraphrases score
+#: 0.70-0.81 and word-for-word quotations score 1.0.
+MATCH_THRESHOLD_DEFAULT = 0.70
+#: The top match must also lead the next different verse by this much, so a
+#: phrase that several verses share ("give thanks unto the Lord, for he is
+#: good") is never sent on its own.
+MATCH_MARGIN = 0.03
+#: Spoken searches show at most this many candidates.
+SPOKEN_TOP_K = 5
+#: The retrieval path a live transcript uses: the automatic ordering without
+#: the keyword (BM25) fallback, which matches almost any sentence.
+PATH_SPOKEN = "spoken"
+#: In live speech a quotation must match at least this many character windows
+#: of one verse (about five or six words). A real sermon (2026-12-06) is spoken
+#: in short bursts, and 2-4 word fragments ("his faithfulness", "let me go to",
+#: "bear a child") sit inside some verse and scored 100%: all 14 false
+#: quotation sends matched 4 windows or fewer, every real quotation 7 or more.
+SPOKEN_MIN_QUOTE_WINDOWS = 6
 
 
 def _ms(started: float) -> float:
@@ -83,6 +109,9 @@ class RetrievalEngine:
         self.dedupe = dedupe or EmitDeduplicator()
         self._lock = threading.Lock()
         self._generation = 0
+        #: Operator setting: the semantic/quotation value a top match needs
+        #: before it may be sent to the presentation automatically.
+        self.match_threshold = MATCH_THRESHOLD_DEFAULT
 
     # ------------------------------------------------------------------ state
 
@@ -122,7 +151,22 @@ class RetrievalEngine:
                                 timings, started)
 
         token = self._next_generation()
+        spoken = path == PATH_SPOKEN
+        if spoken:
+            # A live transcript: the same ordering, fewer candidates, and no
+            # keyword fallback (see _automatic).
+            path = "auto"
+            top_k = min(int(top_k), SPOKEN_TOP_K)
         attempt = classify_reference(text, self.translation, self.language)
+        spoken_text = text
+        listed = (reference_list.spoken_references(text, self.translation,
+                                                   self.language, attempt)
+                  if path in ("auto", "reference") else [])
+        if listed:
+            # Several references in one breath: the first is searched as if it
+            # had been said alone; the rest wait in the operator's queue.
+            text = listed[0].label
+            attempt = classify_reference(text, self.translation, self.language)
         if attempt.status in (REFERENCE_INVALID, REFERENCE_UNSUPPORTED,
                               REFERENCE_AMBIGUOUS):
             result = self._result(False, text, "reference" if path == "reference" else path,
@@ -136,7 +180,7 @@ class RetrievalEngine:
         result = None
         if path == "auto":
             result = self._automatic(text, top_k, min_score, mode, utterance, timings,
-                                     started)
+                                     started, spoken=spoken)
         else:
             try:
                 if path == "reference":
@@ -161,12 +205,42 @@ class RetrievalEngine:
                                   f"unknown retrieval path {path!r}", [], timings, started)
         if attempt.status != REFERENCE_VALID:
             result["referenceStatus"] = attempt.status
-        return self._finish(result, utterance, token, text, timings, started)
+        if listed:
+            result["query"] = spoken_text
+            result["referenceList"] = self.rows_for_references(
+                [reference.label for reference in listed[1:]])
+        return self._finish(result, utterance, token, spoken_text, timings, started)
+
+    def rows_for_references(self, labels: list[str]) -> list[dict]:
+        """Presentable rows for references named by label (the rest of a list).
+
+        Built through the reference path only; this is not a search, so it
+        claims nothing and supersedes no search in flight.
+        """
+
+        rows: list[dict] = []
+        for label in labels:
+            found = self._reference(str(label), {}, time.perf_counter())
+            if found.get("ok") and found.get("candidates"):
+                row = dict(found["candidates"][0])
+                row["queuedFrom"] = "spoken list"
+                rows.append(row)
+        return rows
 
     # ------------------------------------------------------------- path: auto
 
     def _automatic(self, text: str, top_k: int, min_score: float, mode: str,
-                   utterance: int | None, timings: dict, started: float) -> dict:
+                   utterance: int | None, timings: dict, started: float, *,
+                   spoken: bool = False) -> dict:
+        """Arbitrate the four paths.
+
+        ``spoken`` is a live transcript. It keeps the same order but drops the
+        keyword (BM25) fallback: ordinary sermon talk ("good morning church")
+        always shares a few words with some verse, and those unrelated verses
+        replaced the operator's candidate list on every pause. An exact phrase
+        is still accepted, because that is a quotation.
+        """
+
         trace: dict[str, dict] = {}
 
         reference = self._reference(text, timings, started, claim=utterance is not None,
@@ -181,6 +255,13 @@ class RetrievalEngine:
 
         attempt = self._shingles(text, top_k, timings, started,
                                  claim=utterance is not None, utterance=utterance)
+        if spoken and attempt["ok"] and not self._long_enough_quote(attempt):
+            # A few words that happen to sit inside a verse are not a
+            # quotation. They may still be a paraphrase, which the semantic
+            # path judges on its own value.
+            attempt = dict(attempt, ok=False,
+                           reason=f"quotation shorter than {SPOKEN_MIN_QUOTE_WINDOWS} "
+                                  "matched windows")
         trace["shingle"] = self._trace(attempt)
         shingle_tied = bool(attempt["ok"] and self._tied_top(attempt["candidates"]))
         shingle_top_exact = bool(
@@ -195,7 +276,12 @@ class RetrievalEngine:
 
         text_result = self._text(text, top_k, mode, timings, started)
         trace["text"] = self._trace(text_result)
-        if text_result["ok"] and self._text_is_exact(text, text_result["candidates"]):
+        # The same length rule for an exact phrase heard in speech: "bear a
+        # child" is in a verse, but it is not a quotation of it.
+        phrase_long_enough = (not spoken or len(shingle.generate(text)["shingles"])
+                              >= SPOKEN_MIN_QUOTE_WINDOWS)
+        if (text_result["ok"] and phrase_long_enough
+                and self._text_is_exact(text, text_result["candidates"])):
             return self._arbitrated(
                 text_result, trace, "text",
                 "exact query phrase resolves unproven tied shingle candidates"
@@ -205,7 +291,7 @@ class RetrievalEngine:
         if state.detail or not state.ensure():
             trace["semantic"] = {"ok": False, "reason": state.reason,
                                  "id": None, "path": "semantic"}
-            if text_result["ok"]:
+            if text_result["ok"] and not spoken:
                 return self._arbitrated(text_result, trace, "text",
                                         f"semantic unavailable: {state.reason}")
             return self._arbitrated(
@@ -228,9 +314,15 @@ class RetrievalEngine:
         if attempt["ok"]:
             return self._arbitrated(attempt, trace, "shingle",
                                     "tied shingle evidence retained; semantic miss")
-        if text_result["ok"]:
+        if text_result["ok"] and not spoken:
             return self._arbitrated(text_result, trace, "text",
                                     "semantic miss; implemented text fallback")
+        if spoken:
+            return self._arbitrated(
+                self._result(False, text, "none", "", None,
+                             "no Scripture evidence in this speech", [], timings,
+                             started),
+                trace, "none", "spoken text: keyword matches are not evidence")
         return self._arbitrated(
             self._result(False, text, "none", "", None,
                          f"no-match (shingle {attempt['reason'] or 'miss'}; "
@@ -270,6 +362,18 @@ class RetrievalEngine:
         """Whether the full normalised query is a contiguous text phrase."""
 
         return bool(rows) and self._row_is_exact(text, rows[0])
+
+    @staticmethod
+    def _long_enough_quote(result: dict) -> bool:
+        """Whether a spoken quotation matched enough of its verse to count."""
+
+        rows = result.get("candidates") or []
+        evidence = (rows[0].get("evidence") or {}) if rows else {}
+        try:
+            matched = int(evidence.get("matchedWindows") or 0)
+        except (TypeError, ValueError):
+            matched = 0
+        return matched >= SPOKEN_MIN_QUOTE_WINDOWS
 
     @staticmethod
     def _tied_top(rows: list[dict]) -> bool:
@@ -420,8 +524,10 @@ class RetrievalEngine:
             if not allowed:
                 return self._result(False, text, "shingle", "", None, reason, rows,
                                     timings, started)
-        return self._result(True, text, "shingle", EVENT_SHINGLE, rows[0]["confidence"],
-                            "hit", rows, timings, started)
+        result = self._result(True, text, "shingle", EVENT_SHINGLE, rows[0]["confidence"],
+                              "hit", rows, timings, started)
+        self._match_eligibility(result)
+        return result
 
     # -------------------------------------------------------------- path: text
 
@@ -486,18 +592,28 @@ class RetrievalEngine:
         # (row 0 is Numbers 13:4), so it must never be read as a corpus
         # position. The canonical id from the dual map is the only
         # safe key; the corpus supplies the displayed text.
+        #
+        # ``score`` is the fused ranking value. With one ranking list it is
+        # 0.75 * (similarity / best similarity), so the top row was always
+        # exactly 0.75 whatever the speaker said; it orders the rows but says
+        # nothing about how close the match is. The value shown and compared
+        # with the automatic threshold is the cosine similarity itself.
         candidates = [{
             "id": hit["id"],
             "semanticId": hit["id"],
             "semanticRow": hit["row"],
             "semanticLabel": hit.get("book"),
             "score": hit.get("score"),
-            "confidence": hit.get("confidence"),
+            "confidence": (hit.get("similarity") if hit.get("similarity") is not None
+                           else hit.get("confidence")),
             "path": "semantic",
             "evidence": {
                 "scoreKind": "cosine-similarity",
                 "calibrated": False,
-                "confidenceBasis": "cosine similarity; not a probability",
+                "similarity": hit.get("similarity"),
+                "fusedScore": hit.get("score"),
+                "confidenceBasis": ("cosine similarity between the transcript and "
+                                    "the verse; not a probability"),
             },
         } for hit in hits]
         rows = map_candidates(candidates, self.store(), translation=self.translation,
@@ -509,9 +625,44 @@ class RetrievalEngine:
                                 [], timings, started)
         result = self._result(True, text, "semantic", EVENT_SEMANTIC,
                               rows[0]["confidence"], "hit", rows, timings, started)
+        self._match_eligibility(result)
         if rows[0].get("evidence"):
             result["evidence"] = dict(rows[0]["evidence"], rawQuery=text)
         return result
+
+    def _match_eligibility(self, result: dict) -> bool:
+        """Decide whether a semantic/quotation result may go live on its own.
+
+        Only the top candidate can be eligible, and only when its value reaches
+        the operator's threshold *and* it clearly leads the next different
+        verse. Every other row is explicitly ineligible: the operator can still
+        send any of them with Present.
+        """
+
+        rows = result.get("candidates") or []
+        if not result.get("ok") or not rows:
+            return False
+        top = rows[0]
+        value = top.get("confidence")
+        runner_up = next((row.get("confidence") for row in rows[1:]
+                          if str(row.get("id")) != str(top.get("id"))
+                          and row.get("confidence") is not None), None)
+        threshold = float(self.match_threshold)
+        clear = (value is not None
+                 and float(value) >= threshold
+                 and float(value) - float(runner_up or 0.0) >= MATCH_MARGIN)
+        for position, row in enumerate(rows):
+            row["autoEligible"] = bool(clear and position == 0)
+        evidence = dict(top.get("evidence") or {})
+        evidence.update({
+            "matchThreshold": round(threshold, 4),
+            "matchMargin": MATCH_MARGIN,
+            "runnerUp": None if runner_up is None else round(float(runner_up), 4),
+            "autoEligible": bool(clear),
+        })
+        top["evidence"] = evidence
+        result["autoEligible"] = bool(clear)
+        return bool(clear)
 
     # ------------------------------------------------------------------ gates
 
@@ -547,6 +698,9 @@ class RetrievalEngine:
                                           str(result.get("source") or ""), None,
                                           reason, [], timings, started)
                 suppressed["referenceStatus"] = result.get("referenceStatus")
+                # The first of a list is already live; the rest still queue.
+                if result.get("referenceList"):
+                    suppressed["referenceList"] = result["referenceList"]
                 return suppressed
             result["emission"] = {"verseId": verse_id, "path": path,
                                   "suppressed": False}
@@ -592,3 +746,46 @@ def engine(translation: str = "kjv") -> RetrievalEngine:
 
 def search(query: str, **kwargs) -> dict:
     return engine().search(query, **kwargs)
+
+
+log = logging.getLogger(__name__)
+_prewarm_lock = threading.Lock()
+_prewarming: set[str] = set()
+
+
+def prewarm(translation: str = "kjv") -> bool:
+    """Build one edition's search resources on a background thread.
+
+    The first live search otherwise builds BM25 + shingle indexes and loads the
+    semantic pack synchronously on the GUI thread (several seconds on the
+    reference i5), which froze the UI right after the first transcript.  The
+    semantic pack is normally already loaded by the startup screen (its
+    tokenizer holds the GIL for ~1 s); ``ensure`` is a no-op then.  This
+    builds exactly the same lazily-cached objects early; it changes no search
+    result.  The per-index locks already serialise a search that arrives
+    mid-build, and one warm-up per edition runs at a time.  Returns ``False``
+    when a warm-up for this edition is already running.
+    """
+
+    key = (translation or "kjv").lower()
+    with _prewarm_lock:
+        if key in _prewarming:
+            return False
+        _prewarming.add(key)
+
+    def work() -> None:
+        try:
+            for step in (lambda: corpus(key),
+                         lambda: lexical.index_for(key),
+                         lambda: shingle.index_for(key),
+                         lambda: semantic.index().ensure()):
+                try:
+                    step()
+                except Exception:  # noqa: BLE001 - the live search reports real errors
+                    log.debug("search prewarm step failed for %s", key, exc_info=True)
+        finally:
+            with _prewarm_lock:
+                _prewarming.discard(key)
+
+    threading.Thread(target=work, name=f"vsl-search-prewarm-{key}", daemon=True).start()
+    return True

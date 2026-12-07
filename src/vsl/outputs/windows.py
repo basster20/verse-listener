@@ -244,7 +244,7 @@ class OutputWindowController(QObject):
         view = _OutputQuickView(lambda cid=channel_id: self._handle_closed(cid))
         view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
         view.setColor(QColor("#000000"))
-        view.setTitle(f"VSL · {channel.label}")
+        view.setTitle(f"LVX · {channel.label}")
         root_context = view.rootContext()
         for name, value in self._context.items():
             root_context.setContextProperty(name, value)

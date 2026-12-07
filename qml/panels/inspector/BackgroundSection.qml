@@ -10,7 +10,7 @@ Section {
     title: "Background"
 
     Trough {
-        segmentHeight: 34
+        segmentHeight: Math.round(34 * Design.uiScale)
         accentActive: true
         options: [
             { value: 0, label: "Solid" },
@@ -97,7 +97,7 @@ Section {
 
             Rectangle {
                 width: parent.width - 172
-                height: 44
+                height: Math.round(44 * Design.uiScale)
                 radius: 10
                 color: Design.surface1
 
@@ -113,7 +113,7 @@ Section {
                            ? Design.textPrimary : Design.textTertiary
                     elide: Text.ElideMiddle
                     font.family: Design.uiFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Design.fontLabel
                 }
             }
 
@@ -121,14 +121,14 @@ Section {
                 label: "Browse"
                 icon: "image"
                 compact: true
-                implicitHeight: 44
+                implicitHeight: Math.round(44 * Design.uiScale)
                 onClicked: imageDialog.open()
             }
 
             AppButton {
                 label: "Clear"
                 compact: true
-                implicitHeight: 44
+                implicitHeight: Math.round(44 * Design.uiScale)
                 enabled: root.theme && root.theme.backgroundImage !== ""
                 onClicked: root.theme.backgroundImage = ""
             }
@@ -184,7 +184,7 @@ Section {
                   + "The default follows the shared navigation surface; the icon and label keep their own colours."
             color: Design.textTertiary
             font.family: Design.uiFamily
-            font.pixelSize: 10
+            font.pixelSize: Design.fontCaption
             lineHeight: 1.35
             wrapMode: Text.WordWrap
         }

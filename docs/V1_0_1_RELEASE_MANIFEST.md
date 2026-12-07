@@ -105,7 +105,7 @@ byte equality and regenerates `assets/bible/SHA256SUMS` for the packaged set).
 
 | Step | Result |
 |---|---|
-| Extraction | `<desktop>\VSL Portable Test 1.0.1b\VSL-Portable-1.0.1-x64` (spaces in path) |
+| Extraction | `<user>\Desktop\VSL Portable Test 1.0.1b\VSL-Portable-1.0.1-x64` (spaces in path) |
 | Launch | `VSL.exe`, no Python/venv/PYTHONPATH/source checkout |
 | Corpora | ten files, same loader results as the installed build |
 | Retrieval | `--bench-retrieval 3` exit 0: reference 0.49/0.95 ms, shingle 5.12 ms, semantic 31,078 rows (init 2.56 s, warm 35 ms) |

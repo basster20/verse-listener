@@ -1,7 +1,7 @@
-"""Build the portable VSL package from the verified release bundle.
+"""Build the portable LVX package from the verified release bundle.
 
 The portable ZIP must contain exactly the same build as the installer, so this
-script copies ``dist/VSL`` unchanged and adds the two files a portable user
+script copies ``dist/LVX`` unchanged and adds the two files a portable user
 needs: a short README and the checksum of the archive. It refuses to run when a
 required bundle component is missing, so a portable package cannot be produced
 from an incomplete build.
@@ -23,34 +23,34 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-README = """VSL {version} - portable package
+README = """LVX {version} - portable package
 =================================
 
-This folder is a complete, self-contained VSL installation. It does not need
+This folder is a complete, self-contained LVX installation. It does not need
 Python, Git, a development environment or any separately installed runtime.
 
 To run it
 ---------
 1. Extract the whole archive to a folder you can write to. A path containing
-   spaces is fine. Do not run VSL from inside the ZIP.
-2. Double-click VSL.exe.
+   spaces is fine. Do not run LVX from inside the ZIP.
+2. Double-click LVX.exe.
 3. The first launch loads the bundled Nemotron speech model from
    models\\nvidia\\nemotron-speech-streaming-en-0.6b\\. Nothing is downloaded.
 
 User settings and themes are stored per user in
-%LOCALAPPDATA%\\VSL\\VSL and are not written next to VSL.exe. Moving or
+%LOCALAPPDATA%\\LVX\\LVX and are not written next to LVX.exe. Moving or
 deleting this folder does not delete them.
 
 Uninstalling
 ------------
-Delete the folder. Settings remain in %LOCALAPPDATA%\\VSL\\VSL unless you
+Delete the folder. Settings remain in %LOCALAPPDATA%\\LVX\\LVX unless you
 delete that too.
 
 Model and Bible data
 --------------------
 The Nemotron Streaming English 0.6B model (Q8_0) and the Bible corpora are
 part of this package and are versioned and checksummed separately from the
-application. Do not replace them with builds from another VSL version.
+application. Do not replace them with builds from another LVX version.
 
 Notices
 -------
@@ -72,9 +72,9 @@ def sha256(path: Path) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dist", default=str(ROOT / "dist" / "VSL"))
+    parser.add_argument("--dist", default=str(ROOT / "dist" / "LVX"))
     parser.add_argument("--out", default=str(ROOT / "dist"))
-    parser.add_argument("--version", default="1.0.2")
+    parser.add_argument("--version", default="2.0.0")
     parser.add_argument("--build", default="")
     args = parser.parse_args(argv)
     dist = Path(args.dist)
@@ -95,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
 
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
-    name = f"VSL-Portable-{args.version}-x64"
+    name = f"LVX-Portable-{args.version}-x64"
     archive = out_dir / f"{name}.zip"
     if archive.exists():
         archive.unlink()

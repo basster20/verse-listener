@@ -1,4 +1,4 @@
-# Verify the VSL development environment and required local payload.
+# Verify the LVX development environment and required local payload.
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
@@ -13,7 +13,7 @@ $required = @(
     "assets\fonts",
     "assets\bible\kjv.json",
     "assets\bible\SHA256SUMS",
-    "assets\icon\vsl.ico",
+    "assets\icon\lvx.ico",
     "models\nvidia\nemotron-speech-streaming-en-0.6b\ebe59e5a817142986528bbbee5dba8db7b38ed50\nemotron-speech-streaming-en-0.6b.q8_0.gguf",
     "runtime\nemo-speech\0.3.0\bin\nemo-speech.exe",
     "resources\model-runtime-manifest.json"

@@ -14,19 +14,25 @@ import "../components"
 Rectangle {
     id: root
 
-    height: 64
+    height: Math.round(64 * Design.uiScale)
     // VSL shell: flat --dark-150 with a single --dark-250 rule below it.
     // The old gradient plus top highlight was invented elevation.
     color: Design.bgPanel
 
-    Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+    Behavior on color { ColorAnimation { duration: Design.motionBase; easing.type: Easing.OutCubic } }
 
     // The 780 px reference window cannot hold the wordmark, workspace pills,
     // transport group and five tool buttons at their desktop metrics. Keep
     // every control present, but compress the tool group and hide only the
     // redundant wordmark until there is room for it again.
-    readonly property bool compact: width < 960
-    readonly property bool showWordmark: width >= 960
+    readonly property bool compact: width < Math.round(960 * Design.uiScale)
+    readonly property bool showWordmark: !compact
+
+    // The colour theme's pattern, continuous with the panels below it.
+    PatternBackdrop {
+        objectName: "navbarThemeArt"
+        inset: 0
+    }
 
     Rectangle {
         anchors.bottom: parent.bottom
@@ -48,95 +54,129 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 8
 
-            Rectangle {
-                width: 24
-                height: 24
-                radius: 7
-                color: Design.accent
+            // The LVX mark is the app's label: the same artwork as the
+            // application icon (scripts/make_icon.py), so it keeps the brand
+            // colours whatever theme the workspace uses. It already spells the
+            // name, so no text label repeats it.
+            Image {
+                objectName: "brandMark"
+                width: Math.round(34 * Design.uiScale)
+                height: width
                 anchors.verticalCenter: parent.verticalCenter
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "VSL"
-                    color: "#ffffff"
-                    font.family: Design.uiFamily
-                    font.pixelSize: 8
-                    font.weight: Font.Bold
-                }
-            }
-
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "VSL"
-                color: Design.textPrimary
-                font.family: Design.uiFamily
-                font.pixelSize: 15
-                font.weight: Font.DemiBold
-                font.letterSpacing: -0.45
+                source: Qt.resolvedUrl("../../assets/icon/lvx-512.png")
+                sourceSize.width: width * 2
+                sourceSize.height: height * 2
+                smooth: true
+                mipmap: true
+                fillMode: Image.PreserveAspectFit
+                Accessible.name: "LVX"
             }
         }
 
-        Row {
+        // N-1.16 segmented workspace switcher: one recessed track and a
+        // highlight that slides to the active workspace.  Themes is opened
+        // from the tool group, so no tab is highlighted while it is shown.
+        Rectangle {
+            id: tabTrack
+            objectName: "workspaceTabs"
             anchors.verticalCenter: parent.verticalCenter
-            // VSL `sk` pill group: h-[44px] gap-[4px].
-            spacing: 4
+            width: tabRow.width + 8
+            height: Math.round(40 * Design.uiScale)
+            radius: 12
+            color: Design.bgApp
+            border.width: 1
+            border.color: Design.borderSubtle
 
-            Repeater {
-                model: [
-                    { value: "scriptures", label: "Scriptures" },
-                    { value: "slides", label: "Slides" }
-                ]
+            readonly property Item activeTab: {
+                for (let i = 0; i < tabRepeater.count; ++i) {
+                    const item = tabRepeater.itemAt(i)
+                    if (item && item.active)
+                        return item
+                }
+                return null
+            }
 
-                delegate: Item {
-                    id: tab
-                    required property var modelData
+            Rectangle {
+                id: tabIndicator
+                y: 4
+                height: parent.height - 8
+                radius: 9
+                x: tabTrack.activeTab ? tabRow.x + tabTrack.activeTab.x : 4
+                width: tabTrack.activeTab ? tabTrack.activeTab.width : 0
+                opacity: tabTrack.activeTab ? 1 : 0
+                color: Design.surface3
+                border.width: 1
+                border.color: Design.highlight
 
-                    readonly property bool active: App.ui.feature === modelData.value
-                    readonly property bool hovered: tabArea.containsMouse
+                Behavior on x { NumberAnimation { duration: Design.motionSlow; easing.type: Easing.OutQuint } }
+                Behavior on width { NumberAnimation { duration: Design.motionSlow; easing.type: Easing.OutQuint } }
+                Behavior on opacity { NumberAnimation { duration: Design.motionBase; easing.type: Easing.OutCubic } }
 
-                    // VSL workspace tab (`sk`, brand variant): h-[44px]
-                    // px-[16px] rounded-[12px], 14 px medium label at -0.42
-                    // tracking; the active pill carries the brand fill.
-                    width: tabLabel.implicitWidth + 32
-                    height: 44
-                    anchors.verticalCenter: parent.verticalCenter
+                // Small accent mark under the active label: identity without
+                // a full orange block competing with LIVE.
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 4
+                    width: 14
+                    height: 2
+                    radius: 1
+                    color: Design.accent
+                }
+            }
 
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: 12
-                        // VSL active pill: 1 px brand-250 edge over a
-                        // brand-300 → brand-400 vertical gradient. The earlier
-                        // flat accent fill was a VSL simplification.
-                        color: tab.active ? Design.accent
-                             : tab.hovered ? Design.surface1
-                             : "transparent"
-                        border.width: tab.active ? 1 : 0
-                        border.color: Design.accent
-                        gradient: Gradient {
-                            GradientStop { position: 0; color: tab.active ? Design.accent : "transparent" }
-                            GradientStop { position: 1; color: tab.active ? Design.accentPress : "transparent" }
+            Row {
+                id: tabRow
+                x: 4
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 2
+
+                Repeater {
+                    id: tabRepeater
+                    model: [
+                        { value: "scriptures", label: "Scriptures" },
+                        { value: "slides", label: "Slides" }
+                    ]
+
+                    delegate: Item {
+                        id: tab
+                        required property var modelData
+
+                        readonly property bool active: App.ui.feature === modelData.value
+                        readonly property bool hovered: tabArea.containsMouse
+
+                        width: tabLabel.implicitWidth + 28
+                        height: Math.round(32 * Design.uiScale)
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 9
+                            color: Design.surface1
+                            opacity: tab.hovered && !tab.active ? 1 : 0
+                            Behavior on opacity { NumberAnimation { duration: Design.motionFast; easing.type: Easing.OutCubic } }
                         }
 
-                        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                    }
+                        Text {
+                            id: tabLabel
+                            anchors.centerIn: parent
+                            anchors.verticalCenterOffset: -1
+                            text: tab.modelData.label
+                            color: tab.active ? Design.textPrimary
+                                 : tab.hovered ? Design.textPrimary : Design.textTertiary
+                            font.family: Design.uiFamily
+                            font.pixelSize: Design.fontBody
+                            font.weight: tab.active ? Font.DemiBold : Font.Medium
+                            font.letterSpacing: -0.26 * Design.trackingScale
+                            Behavior on color { ColorAnimation { duration: Design.motionBase; easing.type: Easing.OutCubic } }
+                        }
 
-                    Text {
-                        id: tabLabel
-                        anchors.centerIn: parent
-                        text: tab.modelData.label
-                        color: tab.active ? "#ffffff" : (tab.hovered ? Design.textPrimary : Design.textSecondary)
-                        font.family: Design.uiFamily
-                        font.pixelSize: 14
-                        font.weight: Font.Medium
-                        font.letterSpacing: -0.42
-                    }
-
-                    MouseArea {
-                        id: tabArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: App.ui.setFeature(tab.modelData.value)
+                        MouseArea {
+                            id: tabArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: App.ui.setFeature(tab.modelData.value)
+                        }
                     }
                 }
             }
@@ -144,53 +184,73 @@ Rectangle {
     }
 
     // ------------------------------------------------------------ centre group
-    Row {
+    // N-1.16 output control: LIVE, BLACK and CLEAR share one track so they
+    // read as a single control for the program output.
+    Rectangle {
+        objectName: "transportGroup"
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.verticalCenter: parent.verticalCenter
-        // VSL transport row: gap-[4px] between LIVE, BLACK and CLEAR.
-        spacing: 4
+        width: transportRow.width + 8
+        height: Math.round(44 * Design.uiScale)
+        radius: 12
+        color: Design.bgApp
+        border.width: 1
+        border.color: Design.borderSubtle
 
-        // VSL transport group (`Bb` LiveButton / `Vb` BlackButton /
-        // `Ob` ClearButton): h-[44px] w-[56px] rounded-[8px], 1.5 px border,
-        // 6 px padding, 10 px uppercase label at -0.3 tracking, 8 px LIVE dot.
+    Row {
+        id: transportRow
+        anchors.centerIn: parent
+        spacing: 2
+
         Item {
             id: liveButton
-            width: 56
-            height: 44
+            width: Math.round(64 * Design.uiScale)
+            height: Math.round(36 * Design.uiScale)
             anchors.verticalCenter: parent.verticalCenter
 
             readonly property bool live: App.presentation.liveCount > 0
 
             Rectangle {
                 anchors.fill: parent
-                radius: 8
-                border.width: 1.5
-                border.color: liveButton.live ? Qt.lighter(Design.live, 1.25) : Design.buttonBorder
+                radius: 9
                 color: liveButton.live ? Design.live
-                     : liveArea.containsMouse ? Design.surface2 : Design.surface3
+                     : liveArea.pressed ? Design.surface2
+                     : liveArea.containsMouse ? Design.surface1 : "transparent"
+                scale: liveArea.pressed ? Design.pressScale : 1
 
-                Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                Behavior on color { ColorAnimation { duration: Design.motionBase; easing.type: Easing.OutCubic } }
+                Behavior on scale { NumberAnimation { duration: Design.motionFast; easing.type: Easing.OutCubic } }
 
                 Row {
                     anchors.centerIn: parent
-                    spacing: liveButton.live ? 4 : 6
+                    spacing: 6
 
                     Rectangle {
-                        width: 8
-                        height: 8
-                        radius: 4
-                        color: "#ffffff"
+                        id: liveDot
+                        width: 7
+                        height: 7
+                        radius: 3.5
+                        color: liveButton.live ? "#ffffff" : Design.live
                         anchors.verticalCenter: parent.verticalCenter
-                        opacity: liveButton.live ? 1 : 0.7
+
+                        // A slow breathing dot while on air; idle is static so
+                        // nothing animates when there is nothing to report.
+                        SequentialAnimation on opacity {
+                            running: liveButton.live
+                            loops: Animation.Infinite
+                            alwaysRunToEnd: true
+                            NumberAnimation { from: 1; to: 0.35; duration: 900; easing.type: Easing.InOutSine }
+                            NumberAnimation { from: 0.35; to: 1; duration: 900; easing.type: Easing.InOutSine }
+                        }
                     }
 
                     Text {
                         text: "LIVE"
-                        color: "#ffffff"
+                        color: liveButton.live ? "#ffffff" : Design.textPrimary
                         font.family: Design.uiFamily
-                        font.pixelSize: 10
-                        font.weight: Font.Medium
-                        font.letterSpacing: -0.3
+                        font.pixelSize: Design.fontSmall
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 0.4
                         anchors.verticalCenter: parent.verticalCenter
                     }
                 }
@@ -217,38 +277,41 @@ Rectangle {
 
                 readonly property bool cleared: App.presentation.clearedCount > 0
                 readonly property bool hovered: actionArea.containsMouse
+                readonly property bool engaged: modelData.value === "black"
+                                                ? App.presentation.blackedCount > 0
+                                                : cleared
 
-                width: 56
-                height: 44
+                width: Math.round(64 * Design.uiScale)
+                height: Math.round(36 * Design.uiScale)
                 anchors.verticalCenter: parent.verticalCenter
 
                 Rectangle {
                     anchors.fill: parent
-                    radius: 8
-                    border.width: 1.5
-                    // A blacked-out output keeps the brand border, as in the
-                    // VSL BlackButton.
-                    border.color: action.modelData.value === "black" && App.presentation.blackedCount > 0
-                                  ? Design.accent : Design.buttonBorder
-                    color: action.modelData.value === "black" && App.presentation.blackedCount > 0
-                           ? Design.bgDeep
-                           : actionArea.pressed ? Design.surface2
-                           : action.hovered ? Qt.lighter(Design.surface3, 1.15)
-                           : Design.surface3
+                    radius: 9
+                    // An engaged BLACK/CLEAR keeps an accent edge so the
+                    // operator can see the output is not showing Scripture.
+                    border.width: action.engaged ? 1 : 0
+                    border.color: Design.accent
+                    color: action.engaged ? Design.accentSoft
+                         : actionArea.pressed ? Design.surface2
+                         : action.hovered ? Design.surface1
+                         : "transparent"
+                    scale: actionArea.pressed ? Design.pressScale : 1
 
-                    Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                    Behavior on color { ColorAnimation { duration: Design.motionBase; easing.type: Easing.OutCubic } }
+                    Behavior on scale { NumberAnimation { duration: Design.motionFast; easing.type: Easing.OutCubic } }
                 }
 
                 Text {
                     id: actionLabel
                     anchors.centerIn: parent
                     text: action.modelData.value === "clear" && action.cleared ? "RESTORE" : action.modelData.label
-                    color: action.modelData.value === "black" && App.presentation.blackedCount > 0
-                           ? Design.accent : Design.textPrimary
+                    color: action.engaged ? Design.accent : Design.textSecondary
                     font.family: Design.uiFamily
-                    font.pixelSize: 10
-                    font.weight: Font.Medium
-                    font.letterSpacing: -0.3
+                    font.pixelSize: Design.fontSmall
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: 0.4
+                    Behavior on color { ColorAnimation { duration: Design.motionBase; easing.type: Easing.OutCubic } }
                 }
 
                 MouseArea {
@@ -268,6 +331,7 @@ Rectangle {
             }
         }
     }
+    }
 
     // ------------------------------------------------------------- right group
     // VSL right-hand row: the icon-above-label buttons sit directly on
@@ -285,7 +349,7 @@ Rectangle {
         // VSL `$m` separator: 8 px box, 1 px --dark-250 rule.
         Rectangle {
             width: 1
-            height: 24
+            height: Math.round(24 * Design.uiScale)
             color: Design.borderSubtle
             anchors.verticalCenter: parent.verticalCenter
         }
@@ -326,7 +390,7 @@ Rectangle {
         // VSL second separator, between the tool group and Help.
         Rectangle {
             width: 1
-            height: 24
+            height: Math.round(24 * Design.uiScale)
             color: Design.borderSubtle
             anchors.verticalCenter: parent.verticalCenter
         }

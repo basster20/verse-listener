@@ -1,4 +1,4 @@
-"""Launch VSL.
+"""Launch LVX (internal package name: ``vsl``).
 
 Examples::
 
@@ -30,13 +30,60 @@ def _resource_root() -> Path:
 ROOT_DIR = _resource_root()
 
 
+#: Product name. Qt derives the settings folder from it (``<base>/<org>/<app>``).
+APP_NAME = "LVX"
+#: Name of every build before the LVX rename; its settings folder is
+#: copied once so operators keep their themes, outputs and preferences.
+LEGACY_APP_NAME = "VSL"
+
+
+def legacy_config_dir(config_dir: Path) -> Path | None:
+    """The pre-rename settings folder that corresponds to ``config_dir``."""
+
+    if config_dir.name != APP_NAME or config_dir.parent.name != APP_NAME:
+        return None
+    return config_dir.parent.parent / LEGACY_APP_NAME / LEGACY_APP_NAME
+
+
+def migrate_legacy_config(config_dir: Path, legacy_dir: Path | None) -> bool:
+    """Copy the old settings folder into ``config_dir`` once.
+
+    Runs only when the new folder does not exist yet and the old one does. The
+    old folder is left in place, so an older build installed beside this one
+    keeps working. The copy goes to a temporary sibling and is renamed into
+    place, so an interrupted copy is retried on the next launch instead of
+    leaving a half-filled settings folder behind.
+    """
+
+    import shutil
+
+    if legacy_dir is None or config_dir.exists() or not legacy_dir.is_dir():
+        return False
+    config_dir.parent.mkdir(parents=True, exist_ok=True)
+    staging = config_dir.with_name(config_dir.name + ".migrating")
+    shutil.rmtree(staging, ignore_errors=True)
+    try:
+        shutil.copytree(legacy_dir, staging)
+        os.replace(staging, config_dir)
+    except OSError as exc:
+        shutil.rmtree(staging, ignore_errors=True)
+        print(f"Could not copy settings from {legacy_dir}: {exc}", file=sys.stderr)
+        return False
+    return True
+
+
 def _data_dir(override: str | None) -> Path:
     if override:
         return Path(override).expanduser()
     from PySide6.QtCore import QStandardPaths
 
     base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppConfigLocation)
-    return Path(base) if base else ROOT_DIR / "data"
+    if not base:
+        return ROOT_DIR / "data"
+    config_dir = Path(base)
+    if migrate_legacy_config(config_dir, legacy_config_dir(config_dir)):
+        print(f"Settings copied from the previous {LEGACY_APP_NAME} folder to {config_dir}")
+    return config_dir
 
 
 def _register_fonts(assets_dir: Path) -> str:
@@ -51,21 +98,9 @@ def _register_fonts(assets_dir: Path) -> str:
             font_id = QFontDatabase.addApplicationFont(str(path))
             if font_id >= 0:
                 families.extend(QFontDatabase.applicationFontFamilies(font_id))
-    available = {name.casefold(): name for name in QFontDatabase.families()}
-    for candidate in (
-        "Inter Variable",
-        "Inter",
-        "Figtree",
-        "Segoe UI",
-        "Helvetica Neue",
-        "DejaVu Sans",
-        "Arial",
-    ):
-        if candidate.casefold() in available:
-            family = available[candidate.casefold()]
-            break
-    else:
-        family = QFont().family()
+    from .application.design import resolve_ui_family
+
+    family = resolve_ui_family()
     application_font = QFont(family, 10)
     from PySide6.QtGui import QGuiApplication
 
@@ -74,7 +109,7 @@ def _register_fonts(assets_dir: Path) -> str:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="vsl", description="VSL Scripture presentation")
+    parser = argparse.ArgumentParser(prog="vsl", description="LVX Scripture presentation")
     parser.add_argument("--fullscreen", action="store_true", help="open output windows full-screen")
     parser.add_argument("--no-outputs", action="store_true", help="do not open output windows at startup")
     parser.add_argument("--data-dir", default=None, help="where user themes are stored")
@@ -111,16 +146,28 @@ def create_application(software: bool = False):
     from PySide6.QtGui import QGuiApplication
     from PySide6.QtQuickControls2 import QQuickStyle
 
+    # Before numpy, scipy and the app are imported: PySide6's import hook would
+    # otherwise keep ~38 MB of their source text in linecache.
+    from .services.memory import quiet_pyside_import_hook
+
+    quiet_pyside_import_hook()
     QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_UseHighDpiPixmaps, True)
     QQuickStyle.setStyle("Basic")
     from . import __version__
 
     application = QGuiApplication(sys.argv[:1])
-    application.setApplicationName("VSL")
-    application.setApplicationDisplayName("VSL")
+    application.setApplicationName(APP_NAME)
+    application.setApplicationDisplayName(APP_NAME)
     application.setApplicationVersion(__version__)
-    application.setOrganizationName("VSL")
+    application.setOrganizationName(APP_NAME)
     application.setOrganizationDomain("vsl.local")
+    # Title bar and taskbar use the LVX mark even when run from source
+    # (a frozen build also carries it as the executable's own icon).
+    icon_path = ROOT_DIR / "assets" / "icon" / "lvx.ico"
+    if icon_path.is_file():
+        from PySide6.QtGui import QIcon
+
+        application.setWindowIcon(QIcon(str(icon_path)))
     return application
 
 
@@ -141,7 +188,7 @@ def create_operator_view(controller):
 
     view = _OperatorView()
     view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
-    view.setTitle("VSL")
+    view.setTitle(APP_NAME)
     context = view.rootContext()
     context.setContextProperty("App", controller)
     context.setContextProperty("Design", controller.design)
@@ -185,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
     import PySide6
     from PySide6.QtCore import qVersion
 
-    print(f"VSL · Qt {qVersion()} · PySide6 {PySide6.__version__} · UI font {family}")
+    print(f"{APP_NAME} · Qt {qVersion()} · PySide6 {PySide6.__version__} · UI font {family}")
 
     from .application.app import AppController
 

@@ -43,7 +43,10 @@ Item {
     }
 
     function advance() {
-        if (root.text === root.frontText && root.reference === root.frontReference)
+        // Compare with the layer being faded *to*. Comparing with the outgoing
+        // layer dropped an A -> B -> A change made inside one fade, leaving B
+        // on screen while A was the live content.
+        if (root.text === root.backText && root.reference === root.backReference)
             return
         // If a previous fade is still running, settle it first so a rapid
         // next/previous cannot leave a half-blended stale layer behind.

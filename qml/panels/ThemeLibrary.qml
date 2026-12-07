@@ -9,6 +9,10 @@ Rectangle {
 
     color: Design.bgPanel
 
+    PatternBackdrop {
+        inset: 0
+    }
+
     Rectangle {
         anchors.right: parent.right
         width: 1
@@ -51,7 +55,7 @@ Rectangle {
             text: "ALL THEMES (" + App.themes.count + ")"
             color: Design.textTertiary
             font.family: Design.uiFamily
-            font.pixelSize: 11
+            font.pixelSize: Design.fontSmall
             font.weight: Font.Medium
             font.letterSpacing: 0.7
         }
@@ -107,7 +111,7 @@ Rectangle {
 
             footer: Item {
                 width: list.width
-                height: 40
+                height: Math.round(40 * Design.uiScale)
             }
         }
     }

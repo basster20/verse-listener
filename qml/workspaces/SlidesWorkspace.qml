@@ -16,6 +16,92 @@ Item {
     readonly property int gutter: 4
     readonly property int libraryWidth: Math.round((width - outerMargin * 2 - gutter) * 0.58)
     readonly property var deck: App.slides
+    readonly property string selectedId: deck.selectedId
+    readonly property int selectedIndex: deck.selectedIndex
+
+    // Keep the selected (and, while presenting, live) slide in view: Page Down
+    // from a remote must not move the live slide out of sight.
+    onSelectedIndexChanged: if (selectedIndex >= 0)
+                                slideList.positionViewAtIndex(selectedIndex, ListView.Contain)
+    readonly property bool editing: slideTitle.activeFocus || slideBody.activeFocus
+                                    || deckNameField.activeFocus
+
+    // True while the editors are being loaded from the model, so that loading
+    // is never mistaken for typing.
+    property bool loadingEditors: false
+
+    // Save what was typed to the slide it was typed for. Only keystrokes are
+    // saved (each editor records the typed text and that slide's id when the
+    // operator types), never whatever the editor shows at the moment of the
+    // save: by then the selection may already have moved and the editor may
+    // already hold another slide's text.
+    function commitEdits() {
+        titleTimer.stop()
+        bodyTimer.stop()
+        if (slideTitle.dirty) {
+            slideTitle.dirty = false
+            root.deck.setSlideTitleById(slideTitle.typedId, slideTitle.typedText)
+        }
+        if (slideBody.dirty) {
+            slideBody.dirty = false
+            root.deck.setSlideBodyById(slideBody.typedId, slideBody.typedText)
+        }
+    }
+
+    function recordTyping(editor, timer) {
+        if (!editor.activeFocus || root.loadingEditors)
+            return
+        editor.typedId = editor.editId
+        editor.typedText = editor.text
+        editor.dirty = true
+        timer.restart()
+    }
+
+    function showMessage() {
+        if (root.deck.message !== "")
+            App.notify(root.deck.message)
+    }
+
+    function step(delta) {
+        root.commitEdits()
+        var moved = delta > 0 ? root.deck.nextSlide() : root.deck.previousSlide()
+        if (!moved)
+            root.showMessage()
+    }
+
+    // Selection moved (list click, Next, delete): save the old slide's text,
+    // then load the new slide into the editors even while they have focus.
+    onSelectedIdChanged: {
+        root.commitEdits()
+        root.loadingEditors = true
+        slideTitle.editId = root.selectedId
+        slideBody.editId = root.selectedId
+        slideTitle.text = root.deck.selectedTitle
+        slideBody.text = root.deck.selectedBody
+        root.loadingEditors = false
+    }
+
+    Component.onCompleted: {
+        slideTitle.editId = root.selectedId
+        slideBody.editId = root.selectedId
+    }
+
+    Timer { id: titleTimer; interval: 300; onTriggered: root.commitEdits() }
+    Timer { id: bodyTimer; interval: 300; onTriggered: root.commitEdits() }
+
+    // Presenter remotes send Page Down / Page Up; arrows work too. Off while
+    // typing, so the arrows still move the text cursor.
+    Shortcut {
+        sequences: ["PgDown", "Right"]  // Qt's names for Page Down and →
+        enabled: App.ui.feature === "slides" && App.ui.overlay === "" && !root.editing
+        onActivated: root.step(1)
+    }
+
+    Shortcut {
+        sequences: ["PgUp", "Left"]
+        enabled: App.ui.feature === "slides" && App.ui.overlay === "" && !root.editing
+        onActivated: root.step(-1)
+    }
 
     Row {
         anchors.fill: parent
@@ -43,7 +129,7 @@ Item {
                         objectName: "deckName"
                         width: Math.max(60, parent.width - newDeckButton.width
                                         - deleteDeckButton.width - 16)
-                        height: 36
+                        height: Math.round(36 * Design.uiScale)
                         placeholderText: "Deck name"
                         text: root.deck.deckName
                         anchors.verticalCenter: parent.verticalCenter
@@ -72,15 +158,34 @@ Item {
                         }
                     }
 
+                    // A deck holds a whole service; deleting it takes a second
+                    // click within four seconds.
                     AppButton {
                         id: deleteDeckButton
-                        label: "Delete"
+                        objectName: "deleteDeck"
+                        property bool armed: false
+                        label: armed ? "Confirm delete" : "Delete"
                         compact: true
                         variant: "danger"
                         icon: "trash"
+                        enabled: root.deck.decks.length > 1
                         onClicked: {
+                            if (!armed) {
+                                armed = true
+                                disarm.restart()
+                                App.notify("Click Confirm delete to remove " + root.deck.deckName)
+                                return
+                            }
+                            armed = false
+                            disarm.stop()
                             root.deck.deleteDeck()
                             App.notify(root.deck.message)
+                        }
+
+                        Timer {
+                            id: disarm
+                            interval: 4000
+                            onTriggered: deleteDeckButton.armed = false
                         }
                     }
                 }
@@ -88,7 +193,7 @@ Item {
                 ListView {
                     id: deckList
                     width: parent.width
-                    height: 42
+                    height: Math.round(42 * Design.uiScale)
                     orientation: ListView.Horizontal
                     spacing: 6
                     clip: true
@@ -99,7 +204,7 @@ Item {
                     delegate: Rectangle {
                         required property var modelData
                         width: Math.max(108, deckText.implicitWidth + 24)
-                        height: 36
+                        height: Math.round(36 * Design.uiScale)
                         radius: 8
                         color: modelData.index === root.deck.activeDeck
                                ? Design.accent : Design.buttonBg
@@ -115,30 +220,50 @@ Item {
                             color: modelData.index === root.deck.activeDeck
                                    ? "#ffffff" : Design.textSecondary
                             font.family: Design.uiFamily
-                            font.pixelSize: 11
+                            font.pixelSize: Design.fontSmall
                             elide: Text.ElideRight
                         }
 
                         MouseArea {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: root.deck.selectDeck(modelData.index)
+                            onClicked: {
+                                root.commitEdits()
+                                root.deck.selectDeck(modelData.index)
+                            }
                         }
                     }
                 }
 
                 Text {
                     width: parent.width
-                    text: root.deck.slides.length + " slide(s) · select one to edit"
+                    text: root.deck.slides.length + " slide(s) · click to edit · "
+                          + "Page Down / Page Up or ← → to move the live slide"
                     color: Design.textTertiary
                     font.family: Design.uiFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Design.fontSmall
+                    elide: Text.ElideRight
                 }
 
+                // The slide list takes whatever height the panel has left, so
+                // a real service deck is visible without scrolling a small box.
                 ListView {
                     id: slideList
+                    objectName: "slideList"
+                    readonly property real otherHeight: {
+                        var total = 0
+                        var count = 0
+                        for (var i = 0; i < editor.children.length; ++i) {
+                            var child = editor.children[i]
+                            if (child === slideList || !child.visible)
+                                continue
+                            total += child.height
+                            count += 1
+                        }
+                        return total + editor.spacing * count
+                    }
                     width: parent.width
-                    height: 126
+                    height: Math.max(126, editor.parent.height - editor.y - 12 - otherHeight)
                     spacing: 4
                     clip: true
                     model: root.deck.slides
@@ -151,8 +276,9 @@ Item {
 
                     delegate: Rectangle {
                         required property var modelData
+                        objectName: "slideRow:" + modelData.index
                         width: slideList.width
-                        height: 38
+                        height: Math.round(38 * Design.uiScale)
                         radius: 7
                         color: modelData.index === root.deck.selectedIndex
                                ? Design.surface3 : Design.surface1
@@ -167,30 +293,56 @@ Item {
                             spacing: 8
 
                             Text {
-                                width: 24
+                                width: Math.round(24 * Design.uiScale)
                                 text: modelData.number
                                 color: Design.textTertiary
                                 font.family: Design.uiFamily
-                                font.pixelSize: 10
+                                font.pixelSize: Design.fontCaption
                                 anchors.verticalCenter: parent.verticalCenter
                             }
 
+                            // Title if set, else the slide's first line.
                             Text {
-                                width: parent.width - 46
-                                text: modelData.title.length > 0
-                                      ? modelData.title : "(untitled slide)"
-                                color: Design.textPrimary
+                                width: parent.width - 46 - (liveBadge.visible ? liveBadge.width + 8 : 0)
+                                text: modelData.empty && modelData.title.length === 0
+                                      ? "Empty slide" : modelData.label
+                                color: modelData.empty ? Design.textTertiary : Design.textPrimary
                                 font.family: Design.uiFamily
-                                font.pixelSize: 12
+                                font.pixelSize: Design.fontLabel
+                                font.italic: modelData.empty
                                 elide: Text.ElideRight
                                 anchors.verticalCenter: parent.verticalCenter
+                            }
+
+                            Rectangle {
+                                id: liveBadge
+                                objectName: "slideLiveBadge"
+                                visible: modelData.live === true
+                                width: liveText.implicitWidth + 12
+                                height: Math.round(20 * Design.uiScale)
+                                radius: 4
+                                color: Design.live
+                                anchors.verticalCenter: parent.verticalCenter
+
+                                Text {
+                                    id: liveText
+                                    anchors.centerIn: parent
+                                    text: "LIVE"
+                                    color: "#ffffff"
+                                    font.family: Design.uiFamily
+                                    font.pixelSize: Design.fontCaption
+                                    font.weight: Font.Medium
+                                }
                             }
                         }
 
                         MouseArea {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: root.deck.selectSlide(modelData.index)
+                            onClicked: {
+                                root.commitEdits()
+                                root.deck.selectSlide(modelData.index)
+                            }
                         }
                     }
 
@@ -201,7 +353,7 @@ Item {
                         color: Design.monitorText
                         opacity: 0.78
                         font.family: Design.uiFamily
-                        font.pixelSize: 12
+                        font.pixelSize: Design.fontLabel
                     }
                 }
 
@@ -244,15 +396,17 @@ Item {
                     id: slideTitle
                     objectName: "slideTitle"
                     width: parent.width
-                    height: 38
-                    placeholderText: "Slide title"
+                    height: Math.round(38 * Design.uiScale)
+                    property string editId: ""
+                    property string typedId: ""
+                    property string typedText: ""
+                    property bool dirty: false
+                    placeholderText: "Slide name (not shown on screen)"
                     text: root.deck.selectedTitle
                     enabled: root.deck.hasSelection
-                    onEditingFinished: root.deck.setSlideTitle(text)
-                    onActiveFocusChanged: {
-                        if (!activeFocus && root.deck.hasSelection)
-                            root.deck.setSlideTitle(text)
-                    }
+                    onTextChanged: root.recordTyping(slideTitle, titleTimer)
+                    onEditingFinished: root.commitEdits()
+                    onActiveFocusChanged: if (!activeFocus) root.commitEdits()
 
                     Binding {
                         target: slideTitle
@@ -280,21 +434,23 @@ Item {
                         TextArea {
                             id: slideBody
                             objectName: "slideBody"
+                            property string editId: ""
+                            property string typedId: ""
+                            property string typedText: ""
+                            property bool dirty: false
                             color: Design.textPrimary
                             placeholderText: "Write the slide text"
                             placeholderTextColor: Design.textTertiary
                             font.family: Design.uiFamily
-                            font.pixelSize: 13
+                            font.pixelSize: Design.fontBody
                             wrapMode: TextArea.Wrap
                             selectByMouse: true
                             text: root.deck.selectedBody
                             enabled: root.deck.hasSelection
                             background: null
-                            onEditingFinished: root.deck.setSlideBody(text)
-                            onActiveFocusChanged: {
-                                if (!activeFocus && root.deck.hasSelection)
-                                    root.deck.setSlideBody(text)
-                            }
+                            onTextChanged: root.recordTyping(slideBody, bodyTimer)
+                            onEditingFinished: root.commitEdits()
+                            onActiveFocusChanged: if (!activeFocus) root.commitEdits()
 
                             Binding {
                                 target: slideBody
@@ -310,30 +466,44 @@ Item {
                     width: parent.width
                     spacing: 6
 
+                    // Present the slide being edited. If it is already on
+                    // screen the button says so, and turns into "Update live"
+                    // once its text has been changed.
                     AppButton {
-                        label: root.deck.presenting ? "Restart" : "Present"
+                        id: presentButton
+                        objectName: "presentSlide"
+                        readonly property bool hasText: slideBody.text.trim().length > 0
+                        readonly property bool showing: root.deck.selectedIsLive
+                                                        && !root.deck.liveOutdated
+                                                        && slideBody.text.trim() === root.deck.selectedBody
+                        label: showing ? "Live"
+                               : (root.deck.selectedIsLive ? "Update live" : "Present")
                         variant: "primary"
                         icon: "play"
-                        enabled: root.deck.hasSelection && root.deck.selectedBody.trim().length > 0
+                        enabled: root.deck.hasSelection && hasText && !showing
                         onClicked: {
+                            root.commitEdits()
                             root.deck.presentSelected()
                             App.notify(root.deck.message)
                         }
                     }
 
+                    // Previous / Next move from the slide on screen (or, before
+                    // presenting, from the selected one) and skip empty slides.
                     AppButton {
+                        objectName: "previousSlide"
                         label: "Previous"
                         compact: true
-                        enabled: root.deck.selectedIndex > 0
-                        onClicked: root.deck.previousSlide()
+                        enabled: root.deck.slides.length > 0
+                        onClicked: root.step(-1)
                     }
 
                     AppButton {
+                        objectName: "nextSlide"
                         label: "Next"
                         compact: true
-                        enabled: root.deck.selectedIndex >= 0
-                                 && root.deck.selectedIndex < root.deck.slides.length - 1
-                        onClicked: root.deck.nextSlide()
+                        enabled: root.deck.slides.length > 0
+                        onClicked: root.step(1)
                     }
 
                     AppButton {
@@ -350,11 +520,22 @@ Item {
                 }
 
                 Text {
+                    objectName: "slideLiveHint"
+                    width: parent.width
+                    visible: root.deck.presenting && root.deck.liveOutdated
+                    text: "The slide on screen has been edited. Select it and click Update live to show the change."
+                    color: Design.meterMid
+                    font.family: Design.uiFamily
+                    font.pixelSize: Design.fontCaption
+                    wrapMode: Text.WordWrap
+                }
+
+                Text {
                     width: parent.width
                     text: "Slides use the shared presentation canvas. Stopping restores the Scripture that was live before the deck started."
                     color: Design.textTertiary
                     font.family: Design.uiFamily
-                    font.pixelSize: 10
+                    font.pixelSize: Design.fontCaption
                     lineHeight: 1.45
                     wrapMode: Text.WordWrap
                 }
@@ -383,19 +564,20 @@ Item {
                     TransitioningSlide {
                         anchors.fill: parent
                         theme: App.themes.activeTheme
-                        text: root.deck.hasSelection ? root.deck.selectedBody
-                                                      : "Add a slide to preview it here."
-                        reference: root.deck.hasSelection ? root.deck.selectedTitle : ""
+                        // Follows the editor as you type, not the saved text.
+                        // Empty without a slide: the hint below says what to do.
+                        text: root.deck.hasSelection ? slideBody.text : ""
+                        reference: ""  // slides show their text only, as on the output
                     }
 
                     Text {
                         anchors.centerIn: parent
-                        visible: !root.deck.hasSelection || root.deck.selectedBody.trim() === ""
+                        visible: !root.deck.hasSelection || slideBody.text.trim() === ""
                         text: root.deck.hasSelection ? "Write slide text to preview it"
                                                      : "Add a slide to begin"
                         color: Design.textTertiary
                         font.family: Design.uiFamily
-                        font.pixelSize: 12
+                        font.pixelSize: Design.fontLabel
                     }
                 }
             }

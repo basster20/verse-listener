@@ -142,12 +142,18 @@ Item {
         anchors.topMargin: Math.max(30, Math.min(64, root.height * 0.055))
         spacing: 14
 
-        Rectangle {
-            width: 3
-            height: root.compact ? 32 : 38
-            radius: 1.5
-            color: root.startupScreen.accentColor
+        // The application icon's "LVX" mark, in its own brand colours.
+        Image {
+            objectName: "startupBrandMark"
+            width: root.compact ? 40 : 48
+            height: width
             anchors.verticalCenter: parent.verticalCenter
+            source: Qt.resolvedUrl("../assets/icon/lvx-512.png")
+            sourceSize.width: width * 2
+            sourceSize.height: height * 2
+            smooth: true
+            mipmap: true
+            fillMode: Image.PreserveAspectFit
         }
 
         Column {
@@ -157,7 +163,7 @@ Item {
             // Text is rendered by Qt at device resolution; there is no raster
             // wordmark to blur at 125% or 150% DPI.
             Text {
-                text: "VSL"
+                text: "LVX"
                 color: root.startupScreen.brandColor
                 font.family: Design.uiFamily
                 font.pixelSize: Math.round(Math.max(24, Math.min(32, root.height * 0.028)))
@@ -166,10 +172,10 @@ Item {
             }
 
             Text {
-                text: "VERSE LISTENER"
+                text: "SPEAK IT. SEE IT."
                 color: root.startupScreen.supportingColor
                 font.family: Design.uiFamily
-                font.pixelSize: root.compact ? 9 : 10
+                font.pixelSize: root.compact ? Design.fontMicro : Design.fontCaption
                 font.weight: Font.DemiBold
                 font.letterSpacing: 2.4
             }
@@ -187,7 +193,7 @@ Item {
         spacing: root.compact ? 13 : 17
 
         Text {
-            text: "Welcome to VSL"
+            text: "Welcome to LVX"
             color: root.startupScreen.statusColor
             font.family: Design.uiFamily
             font.pixelSize: Math.round(Math.max(12, Math.min(15, root.height * 0.014)))
@@ -212,7 +218,7 @@ Item {
         Text {
             objectName: "startupSupport"
             width: Math.min(parent.width, 560)
-            text: "VSL opens the verse as you say it."
+            text: "LVX opens the verse as you say it."
             color: root.startupScreen.supportingColor
             wrapMode: Text.WordWrap
             textFormat: Text.PlainText
@@ -235,7 +241,7 @@ Item {
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
                 font.family: Design.uiFamily
-                font.pixelSize: 13
+                font.pixelSize: Design.fontBody
                 lineHeight: 1.35
             }
 
@@ -244,7 +250,7 @@ Item {
 
                 Rectangle {
                     width: retryLabel.implicitWidth + 30
-                    height: 34
+                    height: Math.round(34 * Design.uiScale)
                     radius: 5
                     color: root.startupScreen.accentColor
 
@@ -254,7 +260,7 @@ Item {
                         text: "Retry"
                         color: root.startupScreen.accentTextColor
                         font.family: Design.uiFamily
-                        font.pixelSize: 12
+                        font.pixelSize: Design.fontLabel
                         font.weight: Font.DemiBold
                     }
 
@@ -267,7 +273,7 @@ Item {
 
                 Rectangle {
                     width: exitLabel.implicitWidth + 30
-                    height: 34
+                    height: Math.round(34 * Design.uiScale)
                     radius: 5
                     color: "transparent"
                     border.width: 1
@@ -276,10 +282,10 @@ Item {
                     Text {
                         id: exitLabel
                         anchors.centerIn: parent
-                        text: "Exit VSL"
+                        text: "Exit LVX"
                         color: root.startupScreen.supportingColor
                         font.family: Design.uiFamily
-                        font.pixelSize: 12
+                        font.pixelSize: Design.fontLabel
                         font.weight: Font.DemiBold
                     }
 
@@ -303,7 +309,7 @@ Item {
         spacing: 12
 
         Item {
-            width: 30
+            width: Math.round(30 * Design.uiScale)
             height: 12
             anchors.verticalCenter: parent.verticalCenter
 
@@ -353,10 +359,10 @@ Item {
             text: App.startup.failed
                 ? "Startup needs attention"
                 : (App.startup.ready ? "Ready"
-                    : (App.startup.detail !== "" ? App.startup.detail : "Opening VSL"))
+                    : (App.startup.detail !== "" ? App.startup.detail : "Opening LVX"))
             color: root.startupScreen.statusColor
             font.family: Design.uiFamily
-            font.pixelSize: 12
+            font.pixelSize: Design.fontLabel
             font.weight: Font.Medium
             font.letterSpacing: 0.35
         }

@@ -2,20 +2,15 @@ import QtQuick
 import "../components"
 import "../slide"
 
-/* VSL "Main Output": channel label, theme name and the 16:9 slide. */
+/*
+ * VSL "Main Output": channel label and the 16:9 slide. The active theme's
+ * name is not repeated here (N-1.16); the theme library and inspector show it
+ * where it is chosen and edited.
+ */
 PanelFrame {
     id: root
 
     title: "Main Output"
-
-    headerRight: Text {
-        text: App.themes.activeTheme.themeName.toUpperCase()
-        color: Design.textTertiary
-        font.family: Design.uiFamily
-        font.pixelSize: 10
-        font.weight: Font.Medium
-        font.letterSpacing: 0.6
-    }
 
     Item {
         anchors.fill: parent
@@ -72,11 +67,11 @@ PanelFrame {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             // VSL control row: 48 px tall, 4 px between the arrows.
-            height: 48
+            height: Math.round(48 * Design.uiScale)
 
             Rectangle {
                 width: modeLabel.implicitWidth + 16
-                height: 26
+                height: Math.round(26 * Design.uiScale)
                 radius: 6
                 color: Design.surface1
                 border.width: 1
@@ -90,7 +85,7 @@ PanelFrame {
                           : frame.mode === "clear" ? "CLEAR" : "LIVE"
                     color: Design.textSecondary
                     font.family: Design.uiFamily
-                    font.pixelSize: 10
+                    font.pixelSize: Design.fontCaption
                     font.weight: Font.Medium
                     font.letterSpacing: 0.4
                 }
@@ -107,7 +102,7 @@ PanelFrame {
                     objectName: "mainOutputPrevious"
                     icon: "chevron-left"
                     tooltip: "Previous verse"
-                    buttonSize: 48
+                    buttonSize: Math.round(48 * Design.uiScale)
                     buttonRadius: 12
                     iconSize: 20
                     onClicked: App.previousVerse()
@@ -117,7 +112,7 @@ PanelFrame {
                     objectName: "mainOutputNext"
                     icon: "chevron-right"
                     tooltip: "Next verse"
-                    buttonSize: 48
+                    buttonSize: Math.round(48 * Design.uiScale)
                     buttonRadius: 12
                     iconSize: 20
                     onClicked: App.nextVerse()

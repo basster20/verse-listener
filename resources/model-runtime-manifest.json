@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "purpose": "Declared runtime resources for the N-1.13 VSL distribution build.",
+  "purpose": "Declared runtime resources for the LVX 2.0.0 distribution build.",
   "model": {
     "repository": "nvidia/nemotron-speech-streaming-en-0.6b",
     "revision": "ebe59e5a817142986528bbbee5dba8db7b38ed50",

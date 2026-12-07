@@ -19,9 +19,11 @@ observable behaviour because both sides use the same window text.
 from __future__ import annotations
 
 import threading
+from collections import OrderedDict
 
 import numpy as np
 
+from .cache import cached, remember
 from .corpus import Corpus, corpus
 
 #: VSL window parameters.
@@ -121,8 +123,11 @@ def _bytes(text: str) -> bytes:
 def _hash_windows(chars: np.ndarray, size: int) -> np.ndarray:
     count = max(0, chars.size - size + 1)
     acc = np.zeros(count, dtype=np.uint64)
+    # In place: one accumulator instead of two fresh uint64 temporaries per
+    # character offset.  Wrap-around arithmetic is identical.
     for offset in range(size):
-        acc = acc * PRIME + chars[offset: offset + count].astype(np.uint64)
+        acc *= PRIME
+        acc += chars[offset: offset + count]
     return acc
 
 
@@ -166,18 +171,27 @@ class ShingleIndex:
     @staticmethod
     def _table(chars: np.ndarray, offsets: np.ndarray, row_of: np.ndarray,
                window: int, step: int) -> tuple[np.ndarray, np.ndarray]:
+        # Verse numbers fit in 16 bits for every bundled edition (31,102
+        # rows); a larger corpus keeps 32-bit owners.
+        owner_dtype = np.uint16 if row_of.size == 0 or int(row_of[-1]) < 65536 else np.int32
         hashes = _hash_windows(chars, window)
-        if not hashes.size:
-            return np.zeros(0, dtype=np.uint64), np.zeros(0, dtype=np.int32)
-        starts = np.arange(hashes.size, dtype=np.int64)
-        relative = starts - offsets[row_of[: hashes.size]]
-        inside = row_of[starts] == row_of[starts + window - 1]
-        aligned = (relative % step) == 0
-        keep = inside & aligned
-        owner = row_of[starts[keep]]
+        count = hashes.size
+        if not count:
+            return np.zeros(0, dtype=np.uint64), np.zeros(0, dtype=owner_dtype)
+        keep = row_of[:count] == row_of[window - 1: window - 1 + count]
+        if step != 1:
+            starts = np.arange(count, dtype=np.int64)
+            keep &= ((starts - offsets[row_of[:count]]) % step) == 0
+            del starts
         values = hashes[keep]
-        order = np.lexsort((owner, values))
+        del hashes
+        owner = row_of[:count][keep].astype(owner_dtype)
+        del keep
+        # Owners are already ascending in text order, so a stable sort on the
+        # hash alone gives exactly lexsort((owner, values)) with one key array.
+        order = np.argsort(values, kind="stable")
         values, owner = values[order], owner[order]
+        del order
         # One entry per (window, verse): a verse repeating a phrase still counts
         # that window once, matching the set dedupe.
         unique = np.ones(values.size, dtype=bool)
@@ -249,19 +263,17 @@ class ShingleIndex:
 
 
 _lock = threading.Lock()
-_indexes: dict[str, ShingleIndex] = {}
+_indexes: OrderedDict[str, ShingleIndex] = OrderedDict()
 
 
 def index_for(translation: str = "kjv") -> ShingleIndex:
     key = (translation or "kjv").lower()
-    hit = _indexes.get(key)
-    if hit is not None:
-        return hit
     with _lock:
-        if key in _indexes:
-            return _indexes[key]
+        hit = cached(_indexes, key)
+        if hit is not None:
+            return hit
         built = ShingleIndex(corpus(key))
-        _indexes[key] = built
+        remember(_indexes, key, built)
         return built
 
 

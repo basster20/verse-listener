@@ -120,6 +120,66 @@ def process_memory() -> MemorySample:
     )
 
 
+#: What PySide6's import hook looks for in a module's source.
+_PYSIDE_MARKER = b"PySide6"
+
+
+def _source_mentions_pyside(module) -> bool:
+    """PySide6's per-module question, answered without caching the source.
+
+    The same answer as ``"PySide6" in inspect.getsource(module)``: a module
+    with a readable ``.py`` file is searched, and anything else (an extension,
+    a frozen or source-less module) answers ``False``, as ``getsource`` raising
+    did. The file is read once and released instead of being kept in
+    ``linecache`` for the life of the process.
+    """
+
+    path = getattr(module, "__file__", None)
+    if not isinstance(path, str) or not path.endswith((".py", ".pyw")):
+        return False
+    try:
+        with open(path, "rb") as handle:
+            return _PYSIDE_MARKER in handle.read()
+    except OSError:
+        return False
+
+
+_source_mentions_pyside.vsl_quiet = True  # type: ignore[attr-defined]
+
+
+def quiet_pyside_import_hook() -> bool:
+    """Stop PySide6's import hook from keeping every module's source in memory.
+
+    PySide6 wraps ``import`` (``shibokensupport.feature``) and, for each module
+    imported after it, calls ``inspect.getsource()`` only to see whether the
+    text mentions PySide6 (for its opt-in ``__feature__`` switches, which VSL
+    does not use). ``getsource`` leaves the whole file in ``linecache``: with
+    numpy, scipy and VSL loaded that is ~665 files and ~38 MB of Python strings
+    that nothing reads again. This swaps in :func:`_source_mentions_pyside`,
+    which gives the same answer without the cache.
+
+    Returns ``True`` when the hook is quiet. A PySide6 that no longer has the
+    hook is left untouched (``False``); the regression test makes that visible.
+    """
+
+    feature = sys.modules.get("shibokensupport.feature")
+    current = getattr(feature, "_mod_uses_pyside", None)
+    if feature is None or not callable(current):
+        return False
+    if getattr(current, "vsl_quiet", False):
+        return True
+    feature._mod_uses_pyside = _source_mentions_pyside
+    # Drop what the hook cached before this ran (PySide's own start-up).
+    # File-backed entries reload from disk if a traceback needs them; source
+    # registered without a file (mtime None) is kept.
+    import linecache
+
+    for name, entry in list(linecache.cache.items()):
+        if len(entry) == 4 and entry[1] is not None:
+            linecache.cache.pop(name, None)
+    return True
+
+
 def format_memory(sample: MemorySample) -> str:
     values = sample.as_dict()
     parts = []

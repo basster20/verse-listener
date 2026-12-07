@@ -18,9 +18,14 @@ PanelFrame {
     headerInset: 3
     readonly property bool narrowHeader: width < 240
 
+    empty: list.count === 0
+    emptyIcon: "history"
+    emptyTitle: "No detections yet"
+    emptyHint: "Verses heard while listening appear here."
+
     headerRight: Item {
         width: clearIcon.width + (clearLabel.visible ? clearLabel.implicitWidth + 4 : 0) + 8
-        height: 20
+        height: Math.round(20 * Design.uiScale)
 
         Icon {
             id: clearIcon
@@ -39,7 +44,7 @@ PanelFrame {
             text: "Clear all"
             color: Design.textPrimary
             font.family: Design.uiFamily
-            font.pixelSize: 12
+            font.pixelSize: Design.fontLabel
             font.weight: Font.Medium
         }
 
@@ -121,9 +126,9 @@ PanelFrame {
                             text: row.modelData.reference.toUpperCase()
                             color: Design.textPrimary
                             font.family: Design.uiFamily
-                            font.pixelSize: 10
+                            font.pixelSize: Design.fontCaption
                             font.weight: Font.Medium
-                            font.letterSpacing: -0.1
+                            font.letterSpacing: -0.1 * Design.trackingScale
                             anchors.verticalCenter: parent.verticalCenter
                         }
 
@@ -132,9 +137,9 @@ PanelFrame {
                             text: "SIMULATED"
                             color: Design.textTertiary
                             font.family: Design.uiFamily
-                            font.pixelSize: 10
+                            font.pixelSize: Design.fontCaption
                             font.weight: Font.Medium
-                            font.letterSpacing: -0.1
+                            font.letterSpacing: -0.1 * Design.trackingScale
                             anchors.verticalCenter: parent.verticalCenter
                         }
 
@@ -146,9 +151,9 @@ PanelFrame {
                             text: row.modelData.confidenceText
                             color: Design.confidence
                             font.family: Design.uiFamily
-                            font.pixelSize: 10
+                            font.pixelSize: Design.fontCaption
                             font.weight: Font.Medium
-                            font.letterSpacing: -0.1
+                            font.letterSpacing: -0.1 * Design.trackingScale
                             anchors.verticalCenter: parent.verticalCenter
                         }
                     }
@@ -158,8 +163,8 @@ PanelFrame {
                         text: row.modelData.text
                         color: Design.textPrimary
                         font.family: Design.uiFamily
-                        font.pixelSize: 12
-                        font.letterSpacing: -0.36
+                        font.pixelSize: Design.fontLabel
+                        font.letterSpacing: -0.36 * Design.trackingScale
                         lineHeight: 1.6
                         wrapMode: Text.WordWrap
                         maximumLineCount: 2

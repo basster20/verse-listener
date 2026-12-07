@@ -1,4 +1,4 @@
-# VSL developer setup (Windows x64, Python 3.13.7).
+# LVX developer setup (Windows x64, Python 3.13.7).
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root

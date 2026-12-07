@@ -15,7 +15,7 @@ PanelFrame {
 
         Row {
             width: parent.width
-            height: 36
+            height: Math.round(36 * Design.uiScale)
             spacing: 8
 
             // The VSL Scripture toolbar dropdown. This used to be a
@@ -27,9 +27,9 @@ PanelFrame {
                 id: translationButton
                 objectName: "bookTranslationSelect"
                 visible: parent.width > 560
-                width: 130
-                height: 36
-                fieldHeight: 36
+                width: Math.round(130 * Design.uiScale)
+                height: Math.round(36 * Design.uiScale)
+                fieldHeight: Math.round(36 * Design.uiScale)
                 abbreviateValue: true
                 abbreviateOptions: true
                 options: App.workspace.bibleTranslationOptions
@@ -68,8 +68,8 @@ PanelFrame {
             Rectangle {
                 id: displayModeButton
                 objectName: "verseDisplayModeButton"
-                width: 76
-                height: 36
+                width: Math.round(76 * Design.uiScale)
+                height: Math.round(36 * Design.uiScale)
                 radius: 8
                 border.width: 1
                 border.color: App.ui.displayMode === "auto" ? Design.accent : "transparent"
@@ -77,7 +77,7 @@ PanelFrame {
                      ? (modeArea.containsMouse ? Qt.darker(Design.accentSoft, 1.15) : Design.accentSoft)
                      : (modeArea.containsMouse ? Design.surface2 : Design.surface1)
 
-                Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                Behavior on color { ColorAnimation { duration: Design.motionBase; easing.type: Easing.OutCubic } }
 
                 property string tooltip: "Verse display mode: "
                                         + (App.ui.displayMode === "auto" ? "Auto" : "Manual")
@@ -94,7 +94,7 @@ PanelFrame {
                         text: App.ui.displayMode === "auto" ? "Auto" : "Manual"
                         color: Design.textPrimary
                         font.family: Design.uiFamily
-                        font.pixelSize: 11
+                        font.pixelSize: Design.fontSmall
                         font.weight: Font.Medium
                     }
                 }
@@ -120,7 +120,7 @@ PanelFrame {
                 id: reference
                 objectName: "referenceSearch"
                 width: Math.max(80, parent.width - x - 36 - 36 - 2 * parent.spacing)
-                height: 36
+                height: Math.round(36 * Design.uiScale)
                 placeholderText: "Search reference"
                 text: App.workspace.referenceQuery
                 onTextChanged: App.workspace.setReferenceQuery(text)
@@ -153,7 +153,7 @@ PanelFrame {
                      : nextArea.containsMouse ? Qt.lighter(Design.accent, 1.08)
                      : Design.accent
 
-                Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                Behavior on color { ColorAnimation { duration: Design.motionBase; easing.type: Easing.OutCubic } }
 
                 property string tooltip: "Next passage"
                 Icon { anchors.centerIn: parent; name: "chevron-right"; size: 16; color: "#ffffff" }
@@ -173,7 +173,7 @@ PanelFrame {
         Row {
             id: chapterRow
             width: parent.width
-            height: 28
+            height: Math.round(28 * Design.uiScale)
             spacing: 8
 
             Text {
@@ -186,7 +186,7 @@ PanelFrame {
                 text: App.presentation.reference.replace(/:.*$/, "").toUpperCase()
                 color: Design.textSecondary
                 font.family: Design.uiFamily
-                font.pixelSize: 11
+                font.pixelSize: Design.fontSmall
                 font.weight: Font.Medium
                 font.letterSpacing: 0.6
                 elide: Text.ElideRight
@@ -210,7 +210,7 @@ PanelFrame {
                      : (App.navigation.followState === "active" ? Design.success
                                                                 : Design.textTertiary)
                 font.family: Design.uiFamily
-                font.pixelSize: 10
+                font.pixelSize: Design.fontCaption
                 elide: Text.ElideRight
             }
 
@@ -218,8 +218,8 @@ PanelFrame {
                 id: followButton
                 objectName: "readingFollowToggle"
                 compact: true
-                width: 74
-                height: 26
+                width: Math.round(74 * Design.uiScale)
+                height: Math.round(26 * Design.uiScale)
                 anchors.verticalCenter: parent.verticalCenter
                 label: App.navigation.followState === "active" ? "Pause"
                      : App.navigation.followState === "paused" ? "Resume" : "Follow"
@@ -238,8 +238,8 @@ PanelFrame {
                 id: stopFollowButton
                 objectName: "readingFollowStop"
                 compact: true
-                width: 56
-                height: 26
+                width: Math.round(56 * Design.uiScale)
+                height: Math.round(26 * Design.uiScale)
                 anchors.verticalCenter: parent.verticalCenter
                 visible: App.navigation.followState !== "stopped"
                 label: "Stop"
@@ -269,8 +269,14 @@ PanelFrame {
                 readonly property bool current: modelData.kind !== "retrieval"
                                                 && App.presentation.reference === modelData.reference
                 readonly property bool selected: modelData.selected === true
+                // Semantic and quotation matches carry a real match value
+                // (cosine similarity / quoted share), shown as a percentage.
+                readonly property bool showsMatch: (modelData.path === "semantic"
+                                                    || modelData.path === "shingle")
+                                                   && modelData.confidence !== undefined
+                                                   && modelData.confidence !== null
                 width: verses.width - 8
-                height: 60
+                height: Math.round(60 * Design.uiScale)
 
                 Rectangle {
                     anchors.fill: parent
@@ -289,13 +295,36 @@ PanelFrame {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 3
 
-                    Text {
+                    Item {
                         width: parent.width
-                        text: verseRow.modelData.reference
-                        color: Design.textPrimary
-                        font.family: Design.uiFamily
-                        font.pixelSize: 11
-                        font.weight: Font.Medium
+                        height: referenceText.implicitHeight
+
+                        Text {
+                            id: referenceText
+                            width: parent.width - matchText.width - 8
+                            text: verseRow.modelData.reference
+                            color: Design.textPrimary
+                            font.family: Design.uiFamily
+                            font.pixelSize: Design.fontSmall
+                            font.weight: Font.Medium
+                            elide: Text.ElideRight
+                        }
+
+                        // Green when this match has cleared the Auto-send
+                        // threshold; grey while it is only a candidate.
+                        Text {
+                            id: matchText
+                            objectName: "verseMatch"
+                            anchors.right: parent.right
+                            visible: verseRow.showsMatch
+                            width: visible ? implicitWidth : 0
+                            text: visible ? Math.round(verseRow.modelData.confidence * 100) + "% match" : ""
+                            color: verseRow.modelData.autoEligible === true
+                                   ? Design.confidence : Design.textTertiary
+                            font.family: Design.uiFamily
+                            font.pixelSize: Design.fontCaption
+                            font.weight: Font.Medium
+                        }
                     }
 
                     Text {
@@ -303,7 +332,7 @@ PanelFrame {
                         text: verseRow.modelData.preview
                         color: Design.textSecondary
                         font.family: Design.uiFamily
-                        font.pixelSize: 11
+                        font.pixelSize: Design.fontSmall
                         elide: Text.ElideRight
                         maximumLineCount: 2
                         wrapMode: Text.WordWrap

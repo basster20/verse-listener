@@ -29,7 +29,12 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from ..retrieval import translations
 from ..retrieval.corpus import add_search_dir, available_translations, corpus
-from ..retrieval.engine import RetrievalEngine
+from ..retrieval.engine import (
+    MATCH_THRESHOLD_DEFAULT,
+    PATH_SPOKEN,
+    RetrievalEngine,
+    prewarm,
+)
 from ..retrieval.reference import REFERENCE_VALID, classify_reference
 from .detection import DETECTED, SIMULATED, Detection
 
@@ -51,6 +56,8 @@ class WorkspaceState(QObject):
     rowsChanged = Signal()
     retrievalChanged = Signal()
     browserChanged = Signal()
+    #: References from a spoken list that were just added to the queue.
+    listQueued = Signal(list)
     #: Emitted only when the operator changes the browser's book, chapter or
     #: verse selection.  Translation refresh and mere opening/closing do not
     #: retire a spoken reference anchor.
@@ -82,6 +89,11 @@ class WorkspaceState(QObject):
         self._query = ""
         self._selected = -1
         self._engine = engine or RetrievalEngine()
+        # Operator setting for automatic semantic/quotation sends. It lives
+        # here, not on the engine, because a translation switch replaces the
+        # engine; it is applied to whichever engine runs the next search.
+        self._match_threshold = float(getattr(self._engine, "match_threshold",
+                                              MATCH_THRESHOLD_DEFAULT))
         self._retrieval_rows: list[dict] = []
         self._retrieval_active = False
         self._retrieval_path = ""
@@ -352,6 +364,17 @@ class WorkspaceState(QObject):
         self._engine.gate.begin(request_id)
         return request_id
 
+    def prewarmSearch(self) -> bool:
+        """Start building the active edition's search indexes off the GUI thread.
+
+        Only the production engine is warmed; injected test/fake engines are
+        left untouched.
+        """
+
+        if type(self._engine) is not RetrievalEngine:
+            return False
+        return prewarm(self._engine.translation)
+
     def endRequest(self, request_id: int | None = None) -> None:
         """Close a request scope and release its gate state."""
 
@@ -364,6 +387,15 @@ class WorkspaceState(QObject):
         """Only an explicit engine yes is eligible for automatic selection."""
 
         return row.get("autoEligible") is True
+
+    @property
+    def matchThreshold(self) -> float:
+        return self._match_threshold
+
+    def setMatchThreshold(self, value: float) -> None:
+        """Set the 0..1 value a semantic/quotation match needs to go live."""
+
+        self._match_threshold = max(0.0, min(1.0, float(value)))
 
     @Slot(str, result=bool)
     def runRetrieval(self, text: str = "", request_id: int | None = None) -> bool:
@@ -384,10 +416,18 @@ class WorkspaceState(QObject):
         query = str(text or "").strip() or self._query.strip()
         if not query:
             return False
+        path = str(path or "auto")
+        spoken = path == PATH_SPOKEN
+        if spoken and not isinstance(self._engine, RetrievalEngine):
+            # Injected test/benchmark engines implement only the original
+            # search contract; for them a spoken search is the automatic one.
+            path = "auto"
+        if hasattr(self._engine, "match_threshold"):
+            self._engine.match_threshold = self._match_threshold
         owns_request = request_id is None
         rid = self.beginRequest(request_id)
         try:
-            if str(path or "auto") == "auto":
+            if path == "auto":
                 # Keep compatibility with engines/tests that implement the
                 # original search(query, utterance=...) contract.
                 result = self._engine.search(query, utterance=rid)
@@ -405,7 +445,23 @@ class WorkspaceState(QObject):
                 owns_request and self._request_open):
             return False
 
+        # A typed list ("Romans 8:28, Romans 12:1-2"): the first is the result
+        # and the rest wait in the queue. A spoken list is queued by the ASR
+        # service when the sentence ends, not on every partial, so a revision
+        # in mid-sentence cannot leave half-heard entries behind.
+        if owns_request and result.get("referenceList"):
+            self._queue_rows([dict(row) for row in result["referenceList"]])
+
         rows = [dict(row) for row in result.get("candidates", [])]
+        if spoken and not rows and self._retrieval_rows:
+            # Ordinary talk between Scripture found nothing. Keep the last real
+            # candidates on screen instead of blanking the list on every pause;
+            # they still belong to their own, older request, so none of them
+            # can go live automatically. Present still sends any of them.
+            self._accepted_request = rid
+            self._retrieval_reason = str(result.get("reason") or "no-match")
+            self.retrievalChanged.emit()
+            return False
         eligibility = result.get("autoEligible")
         for row in rows:
             # Preserve a candidate's value if a future path supplies one.
@@ -1014,13 +1070,39 @@ class WorkspaceState(QObject):
         if row:
             self._enqueue(dict(row))
 
-    def _enqueue(self, row: dict) -> None:
+    def _enqueue(self, row: dict) -> bool:
         identity = _identity(row)
         if any(_identity(entry) == identity for entry in self._queue):
-            return
+            return False
         row["selected"] = False
         self._queue.append(row)
         self.changed.emit()
+        return True
+
+    def queueReferences(self, references: list[str]) -> list[str]:
+        """Queue references by label ("Genesis 9:8-17"); returns those added.
+
+        Used for the rest of a list of references said in one breath. Rows
+        come from the same reference path as a search, so a range is one row.
+        """
+
+        build = getattr(self._engine, "rows_for_references", None)
+        if build is not None:
+            rows = build([str(label) for label in references])
+        else:  # injected test engines: single-verse rows from the corpus
+            rows = [row for row in (self.bibleRowForReference(str(label))
+                                    for label in references) if row]
+        return self._queue_rows(rows)
+
+    def _queue_rows(self, rows: list[dict]) -> list[str]:
+        live = _identity(self._live[0]) if self._live else ""
+        added = []
+        for row in rows:
+            if _identity(row) != live and self._enqueue(dict(row)):
+                added.append(str(row.get("reference") or ""))
+        if added:
+            self.listQueued.emit(added)
+        return added
 
     @Slot()
     def clearDetections(self) -> None:

@@ -67,7 +67,7 @@ Section {
         FieldLabel { text: "Position" }
 
         Trough {
-            segmentHeight: 34
+            segmentHeight: Math.round(34 * Design.uiScale)
             options: [
                 { value: 0, label: "Below" },
                 { value: 1, label: "Above" }

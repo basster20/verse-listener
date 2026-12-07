@@ -314,18 +314,51 @@ def test_short_reading_stops_before_the_announced_end(qapp, data_dir: Path) -> N
     assert controller.presentation.reference == "Genesis 20:5"
 
 
-def test_strong_reading_beyond_the_range_can_reanchor(qapp, data_dir: Path) -> None:
+def test_reading_beyond_the_range_keeps_following(qapp, data_dir: Path) -> None:
+    """Reading verse 8 after a "3 to 7" range advances without being announced."""
     controller = _controller(data_dir)
     assert controller.navigation.startFollow() is True
     assert _follow(controller, "We are reading Genesis chapter 20, verses 3 to 7.",
                    utterance="range") is True
     _follow(controller, _verse("Genesis", 20, 7), utterance="v7", sequence=2)
     assert controller.navigation.followRangeComplete is True
-    assert _follow(controller, _verse("Genesis", 20, 8), utterance="v8",
-                   sequence=3) is True
-    assert controller.presentation.reference == "Genesis 20:8"
+    for sequence, verse in enumerate((8, 9, 10), start=3):
+        assert _follow(controller, _verse("Genesis", 20, verse),
+                       utterance=f"v{verse}", sequence=sequence) is True
+        assert controller.presentation.reference == f"Genesis 20:{verse}"
     assert controller.navigation.followRangeComplete is False
     assert "extended" in controller.navigation.followDetail.casefold()
+    # Commentary after leaving the range still holds the current verse.
+    assert _follow(controller, "So we see grace and obedience together.",
+                   utterance="commentary", sequence=9) is False
+    assert controller.presentation.reference == "Genesis 20:10"
+
+
+def test_reading_before_the_range_start_is_followed(qapp, data_dir: Path) -> None:
+    controller = _controller(data_dir)
+    assert controller.navigation.startFollow() is True
+    assert _follow(controller, "We are reading Genesis chapter 20, verses 3 to 7.",
+                   utterance="range") is True
+    _follow(controller, _verse("Genesis", 20, 5), utterance="v5", sequence=2)
+    assert controller.presentation.reference == "Genesis 20:5"
+    # Backward inside the range, and before its start, are both followed.
+    assert _follow(controller, _verse("Genesis", 20, 3), utterance="v3",
+                   sequence=3) is True
+    assert controller.presentation.reference == "Genesis 20:3"
+    assert _follow(controller, _verse("Genesis", 20, 1), utterance="v1",
+                   sequence=4) is True
+    assert controller.presentation.reference == "Genesis 20:1"
+
+
+def test_new_declaration_leaves_a_completed_range(qapp, data_dir: Path) -> None:
+    controller = _controller(data_dir)
+    assert controller.navigation.startFollow() is True
+    assert _follow(controller, "We are reading Genesis chapter 20, verses 3 to 7.",
+                   utterance="range") is True
+    _follow(controller, _verse("Genesis", 20, 7), utterance="v7", sequence=2)
+    assert _follow(controller, "Now let us go to Genesis chapter 21.",
+                   utterance="next", sequence=3) is True
+    assert controller.presentation.reference == "Genesis 21:1"
 
 
 def test_repeated_chapter_mention_does_not_reset_the_confirmed_cursor(

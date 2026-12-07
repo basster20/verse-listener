@@ -1,14 +1,21 @@
-; VSL Windows x64 installer (Inno Setup 6.7+).
+; LVX Windows x64 installer (Inno Setup 6.7+).
 ;
 ; Per-user install by default: no administrator rights, no Python, no model
 ; download. The whole PyInstaller onedir payload (application, Qt, Nemotron
 ; runtime and model, Bible, QML, assets) is installed in one pass. User data
-; stays in %APPDATA%\VSL and is never touched by install, upgrade or uninstall.
+; stays in %LOCALAPPDATA%\LVX\LVX (copied once from the pre-rename
+; %LOCALAPPDATA%\VSL\VSL by the application) and is never touched by install,
+; upgrade or uninstall.
+;
+; LVX was previously named VSL. The AppId is unchanged, so installing
+; LVX upgrades a VSL install in place; [InstallDelete] removes VSL.exe and
+; the old VSL shortcuts.
 
-#define AppName "VSL"
-#define AppVersion "1.0.2"
-#define AppPublisher "VSL"
-#define AppExeName "VSL.exe"
+#define AppName "LVX"
+#define AppVersion "2.0.0"
+#define AppPublisher "LVX"
+#define AppExeName "LVX.exe"
+#define LegacyName "VSL"
 
 [Setup]
 AppId={{9C6B2F4E-6D1A-4A55-9E6F-2C7B5A1D3E80}
@@ -16,14 +23,16 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppPublisher}
-DefaultDirName={localappdata}\Programs\VSL
+DefaultDirName={localappdata}\Programs\LVX
 DefaultGroupName={#AppName}
+; An upgrade from VSL must not keep the old "VSL" Start menu folder.
+UsePreviousGroup=no
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\dist\installer
-OutputBaseFilename=VSL-Setup-{#AppVersion}-x64
-SetupIconFile=..\assets\icon\vsl.ico
+OutputBaseFilename=LVX-Setup-{#AppVersion}-x64
+SetupIconFile=..\assets\icon\lvx.ico
 UninstallDisplayIcon={app}\{#AppExeName}
 UninstallDisplayName={#AppName} {#AppVersion}
 Compression=lzma2/ultra64
@@ -35,7 +44,7 @@ MinVersion=10.0
 CloseApplications=yes
 RestartApplications=no
 SetupLogging=yes
-VersionInfoVersion=1.0.2.0
+VersionInfoVersion=2.0.0.0
 VersionInfoProductName={#AppName}
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} Setup
@@ -50,7 +59,15 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription
 [Files]
 ; The complete application payload. Model (700 MB) and NeMo runtime are
 ; inside exactly as built; nothing is generated on the operator's machine.
-Source: "..\dist\VSL\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\LVX\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[InstallDelete]
+; Upgrading a VSL install: its executable and shortcuts carry the old name.
+Type: files; Name: "{app}\{#LegacyName}.exe"
+Type: files; Name: "{autoprograms}\{#LegacyName}\{#LegacyName}.lnk"
+Type: files; Name: "{autoprograms}\{#LegacyName}\Uninstall {#LegacyName}.lnk"
+Type: dirifempty; Name: "{autoprograms}\{#LegacyName}"
+Type: files; Name: "{autodesktop}\{#LegacyName}.lnk"
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"
@@ -61,7 +78,7 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "
 Filename: "{app}\{#AppExeName}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-; Only files the installer created inside {app}; user data in %APPDATA%\VSL is
+; Only files the installer created inside {app}; user data in %LOCALAPPDATA% is
 ; deliberately not listed and therefore survives uninstall.
 Type: filesandordirs; Name: "{app}\_internal"
 Type: filesandordirs; Name: "{app}\qml"
@@ -72,7 +89,7 @@ Type: filesandordirs; Name: "{app}\resources"
 Type: filesandordirs; Name: "{app}\semantic"
 
 [Code]
-// A running VSL holds VSL.exe, the Qt/ONNX/NDI DLLs and its bundled ASR
+// A running LVX holds LVX.exe, the Qt/ONNX/NDI DLLs and its bundled ASR
 // runtime open, so deleting the payload fails with sharing violations. Inno's
 // RestartManager pass does not close a window-less instance and does not
 // schedule a reboot delete, which used to strand ~200 files. Close the
@@ -170,7 +187,9 @@ end;
 
 function IsOwnedProcess(const Path, Root: String): Boolean;
 begin
-  Result := (Path = Root + '\vsl.exe') or IsBundledRuntime(Path, Root);
+  // vsl.exe: an install upgraded from VSL may still run the old executable.
+  Result := (Path = Root + '\lvx.exe') or (Path = Root + '\vsl.exe')
+    or IsBundledRuntime(Path, Root);
 end;
 
 function AnyOwnedAlive(Pids: array of DWORD; Count: Integer): Boolean;
@@ -219,7 +238,7 @@ begin
 
   if Count = 0 then
   begin
-    Log('VSL uninstall: no running process belongs to ' + Root);
+    Log('LVX uninstall: no running process belongs to ' + Root);
     exit;
   end;
 
@@ -227,7 +246,7 @@ begin
   // ASR runtime and flush its own state instead of being killed outright.
   for I := 0 to Count - 1 do
   begin
-    Log(Format('VSL uninstall: asking %s (pid %d) to close', [Paths[I], Pids[I]]));
+    Log(Format('LVX uninstall: asking %s (pid %d) to close', [Paths[I], Pids[I]]));
     Exec(ExpandConstant('{sys}\taskkill.exe'), Format('/PID %d', [Pids[I]]), '',
          SW_HIDE, ewWaitUntilTerminated, Code);
   end;
@@ -244,7 +263,7 @@ begin
   for I := 0 to Count - 1 do
     if IsProcessAlive(Pids[I]) then
     begin
-      Log(Format('VSL uninstall: force terminating %s (pid %d)', [Paths[I], Pids[I]]));
+      Log(Format('LVX uninstall: force terminating %s (pid %d)', [Paths[I], Pids[I]]));
       Exec(ExpandConstant('{sys}\taskkill.exe'), Format('/F /PID %d', [Pids[I]]),
            '', SW_HIDE, ewWaitUntilTerminated, Code);
     end;
@@ -260,7 +279,7 @@ begin
     if IsProcessAlive(Pids[I]) then
     begin
       AllOwnedTerminated := False;
-      Log(Format('VSL uninstall: %s (pid %d) still running; files stay locked', [Paths[I], Pids[I]]));
+      Log(Format('LVX uninstall: %s (pid %d) still running; files stay locked', [Paths[I], Pids[I]]));
     end;
 end;
 

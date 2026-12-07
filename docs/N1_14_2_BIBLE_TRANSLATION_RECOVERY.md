@@ -2,7 +2,7 @@
 
 **Milestone:** N-1.14.2, Part A
 **Scope:** native prototype (`native-prototype/`), not the frozen v1.0.0 release
-**Source of the recovered text:** `%LOCALAPPDATA%\Pewbeam\_up_\BibleTranslations`
+**Source of the recovered text:** `<user>\AppData\Local\Pewbeam\_up_\BibleTranslations`
 **Date:** 2026-12-04
 
 ## 1. What was recovered

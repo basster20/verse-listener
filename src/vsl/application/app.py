@@ -100,6 +100,11 @@ class AppController(QObject):
             translation_dir=self._translation_dir,
             preference_path=self.data_dir / "bible-preferences.json",
         )
+        # The operator's automatic-send threshold for semantic/quotation
+        # matches; the engine compares the top match with it on every search.
+        self._workspace.setMatchThreshold(self._ui.semanticThreshold / 100.0)
+        self._ui.semanticThresholdChanged.connect(
+            lambda: self._workspace.setMatchThreshold(self._ui.semanticThreshold / 100.0))
         self._diagnostics = DiagnosticsService(
             session_root=self.root_dir / "bench_out" / "n1125_validation"
         )
@@ -194,6 +199,9 @@ class AppController(QObject):
         self._asr.changed.connect(self._on_asr_state_changed)
         self._workspace.browserChanged.connect(self._on_browser_activity)
         self._workspace.bibleSelectionChanged.connect(self._on_bible_selection)
+        self._workspace.listQueued.connect(
+            lambda references: self.notify(
+                "Queued " + ", ".join(references) + " · Alt+N presents the next"))
         self._themes.saved.connect(lambda: self.notify("Theme saved"))
         self._themes.messageChanged.connect(lambda: self.notify(self._themes.message))
 
@@ -459,6 +467,20 @@ class AppController(QObject):
 
         return self._present_row(row, PresentationOrigin.MANUAL)
 
+    @Slot(result=bool)
+    def presentNextQueued(self) -> bool:
+        """Present the first verse waiting in the queue (Alt+N).
+
+        Presenting a row removes it from the queue, so pressing again steps
+        through a list of references the preacher gave in one breath.
+        """
+
+        queue = list(self._workspace.queue)
+        if not queue:
+            self.notify("Queue is empty")
+            return False
+        return self.presentManualRow(dict(queue[0]))
+
     @Slot(str, result=bool)
     def presentManualRowById(self, row_id: str) -> bool:
         """Present by stable id, after any selection-driven model reset.
@@ -691,6 +713,9 @@ class AppController(QObject):
         self._cancel_semantic_hold()
         self._navigation.note_source_changed()
         self._workspace.beginLiveSession("")
+        # Build search indexes before the first transcript needs them; doing it
+        # lazily inside that first search froze the GUI for several seconds.
+        self._workspace.prewarmSearch()
 
     def _present_row(self, row: dict, origin: PresentationOrigin,
                      record_history: bool = True,
@@ -1153,7 +1178,7 @@ class AppController(QObject):
         # sentence that merely contains "verse sixteen" must stay ordinary.
         # Every other failed navigation is reported as unhandled below, which
         # lets the same utterance fall through to retrieval.
-        if (action in ("go_to_verse", "go_to_bare_number")
+        if (action in ("go_to_verse", "go_to_bare_number", "go_to_chapter_verse")
                 and str(self._presentation.origin or "") == "startup"):
             return False
         # With Follow active, an explicit reference/start-verse command is a
@@ -1210,6 +1235,13 @@ class AppController(QObject):
         elif action == "go_to_bare_number":
             try:
                 result = self._navigation.goToBareNumber(int(value))
+            except (TypeError, ValueError):
+                result = False
+        elif action == "go_to_chapter_verse":
+            # "chapter twenty six verse two": the book on screen.
+            try:
+                result = self._navigation.goToChapterVerse(
+                    int((command or {}).get("chapter")), int(value))
             except (TypeError, ValueError):
                 result = False
         elif action == "go_to_reference":
@@ -1345,7 +1377,7 @@ class AppController(QObject):
         """Open a prefilled GitHub issue page; never submits on the operator's behalf."""
 
         if not self._feedback_repository:
-            self.notify("Feedback destination not configured. Set VSL_GITHUB_REPOSITORY "
+            self.notify("Feedback destination not configured. Set LVX_GITHUB_REPOSITORY "
                         "or feedback.json → repository; nothing was opened.")
             return False
         if not str(body or "").strip():

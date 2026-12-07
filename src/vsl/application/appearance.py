@@ -34,6 +34,7 @@ class AppearanceSettings(QObject):
 
     colourThemeChanged = Signal()
     workspaceModeChanged = Signal()
+    patternEnabledChanged = Signal()
     messageChanged = Signal()
     saved = Signal()
 
@@ -49,6 +50,7 @@ class AppearanceSettings(QObject):
         self._design = design
         self._colour_theme = DEFAULT_PALETTE_ID
         self._workspace_mode = "standard"
+        self._pattern_enabled = True
         self._message = ""
         self._dirty = False
         self._loaded = False
@@ -86,6 +88,11 @@ class AppearanceSettings(QObject):
                 return mode["name"]
         return WORKSPACE_MODES[0]["name"]
 
+    @Property(bool, notify=patternEnabledChanged)
+    def patternEnabled(self) -> bool:
+        """Whether the colour theme's pattern is drawn behind the surfaces."""
+        return self._pattern_enabled
+
     @Property(str, notify=messageChanged)
     def message(self) -> str:
         return self._message
@@ -114,10 +121,22 @@ class AppearanceSettings(QObject):
         self._design.set_workspace_mode(normalized)
         self._workspace_mode_changed(persist=True)
 
+    @Slot(bool)
+    def setPatternEnabled(self, enabled: bool) -> None:
+        enabled = bool(enabled)
+        if enabled == self._pattern_enabled:
+            return
+        self._pattern_enabled = enabled
+        self._design.set_pattern_enabled(enabled)
+        self._dirty = True
+        self._save()
+        self.patternEnabledChanged.emit()
+
     @Slot()
     def reset(self) -> None:
         self.setColourTheme(DEFAULT_PALETTE_ID)
         self.setWorkspaceMode("standard")
+        self.setPatternEnabled(True)
 
     def flush(self) -> None:
         """Write pending state during an orderly shutdown."""
@@ -146,6 +165,7 @@ class AppearanceSettings(QObject):
     def _load(self) -> None:
         theme = DEFAULT_PALETTE_ID
         mode = "standard"
+        pattern = True
         issue = ""
         try:
             raw = json.loads(self._path.read_text(encoding="utf-8"))
@@ -160,6 +180,9 @@ class AppearanceSettings(QObject):
             mode_value = raw.get("workspace_mode", raw.get("display_mode"))
             if mode_value is not None:
                 mode = normalize_workspace_mode(mode_value)
+            pattern_value = raw.get("theme_pattern")
+            if isinstance(pattern_value, bool):
+                pattern = pattern_value
             if version > SCHEMA_VERSION:
                 issue = "Appearance settings came from a newer build; known values were loaded."
         except FileNotFoundError:
@@ -169,8 +192,10 @@ class AppearanceSettings(QObject):
 
         self._colour_theme = theme
         self._workspace_mode = mode
+        self._pattern_enabled = pattern
         self._design.set_palette(PALETTES[theme], theme)
         self._design.set_workspace_mode(mode)
+        self._design.set_pattern_enabled(pattern)
         self._loaded = True
         if issue:
             self._set_message(issue)
@@ -180,6 +205,7 @@ class AppearanceSettings(QObject):
             "schema_version": SCHEMA_VERSION,
             "colour_theme": self._colour_theme,
             "workspace_mode": self._workspace_mode,
+            "theme_pattern": self._pattern_enabled,
         }
         try:
             self._data_dir.mkdir(parents=True, exist_ok=True)

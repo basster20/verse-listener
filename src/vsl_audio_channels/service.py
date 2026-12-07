@@ -142,6 +142,7 @@ class AudioConsumer:
         drop_oldest: bool = True,
         on_packet: Optional[Callable[[AudioPacket], None]] = None,
         on_event: Optional[Callable[[SelectionEvent], None]] = None,
+        notify: Optional[Callable[[], None]] = None,
     ):
         if queue_size < 1:
             raise ValueError("queue_size must be >= 1")
@@ -149,6 +150,7 @@ class AudioConsumer:
         self.drop_oldest = bool(drop_oldest)
         self.on_packet = on_packet
         self.on_event = on_event
+        self._notify = notify
         self.closed = False
         self.last_event: Optional[SelectionEvent] = None
         self._lock = threading.RLock()
@@ -161,13 +163,17 @@ class AudioConsumer:
 
     # -- worker side -----------------------------------------------------
     def offer(self, item: Union[AudioPacket, SelectionEvent]) -> None:
+        if self._offer(item) and self._notify is not None and self.has_callbacks:
+            self._notify()
+
+    def _offer(self, item: Union[AudioPacket, SelectionEvent]) -> bool:
         with self._lock:
             if self.closed:
-                return
+                return False
             try:
                 self._queue.put_nowait(item)
                 self.offered += 1
-                return
+                return True
             except queue.Full:
                 pass
             if self.drop_oldest:
@@ -182,10 +188,11 @@ class AudioConsumer:
                         self._queue.put_nowait(item)
                         self.dropped += dropped
                         self.offered += 1
-                        return
+                        return True
                     except queue.Full:
                         continue
             self.dropped += 1
+            return False
 
     def flush(self) -> int:
         """Drop all queued packets (returns how many were discarded).
@@ -315,6 +322,12 @@ class AudioChannelService:
         self._worker: Optional[threading.Thread] = None
         self._dispatcher: Optional[threading.Thread] = None
         self._dispatch_stop = threading.Event()
+        # Set by offer() whenever a callback consumer has new work, so the
+        # dispatcher sleeps instead of polling every 5 ms.
+        self._dispatch_wakeup = threading.Event()
+        # Set by close(); the reconnect backoff waits on it so shutdown and
+        # queued selection commands are not stuck behind a sleep.
+        self._close_event = threading.Event()
         self._closing = False
 
         self._packet_sequence = 0
@@ -464,6 +477,7 @@ class AudioChannelService:
             raise
 
         self._closing = False
+        self._close_event.clear()
         self._opened_at = time.monotonic()
         self._worker_last_epoch = self._capture.epoch
         self._state = ServiceState.RUNNING
@@ -480,7 +494,9 @@ class AudioChannelService:
             if self._state == ServiceState.CLOSED and self._worker is None:
                 return
             self._closing = True
+        self._close_event.set()
         self._dispatch_stop.set()
+        self._dispatch_wakeup.set()
         worker = self._worker
         if worker is not None:
             worker.join(timeout=5.0)
@@ -747,6 +763,7 @@ class AudioChannelService:
             ),
             on_packet=on_packet,
             on_event=on_event,
+            notify=self._dispatch_wakeup.set,
         )
         with self._state_lock:
             self._consumers.append(consumer)
@@ -990,7 +1007,11 @@ class AudioChannelService:
             return False
         self._reconnect_attempts += 1
         backoff = min(0.2 * (2 ** (self._reconnect_attempts - 1)), 5.0)
-        time.sleep(backoff)
+        # Interruptible: close() must not wait out a 5 s backoff, and a
+        # pending channel selection is executed instead of queued behind it.
+        if self._close_event.wait(backoff) or self._closing:
+            return False
+        self._drain_commands()
         try:
             capture.restart()
             self._worker_stats["reconnects"] += 1
@@ -1034,6 +1055,10 @@ class AudioChannelService:
             except Exception:
                 pass
         self._session = replace(session, device=device_info)
+        # A new capture object restarts its epoch at 1, which can equal the
+        # old capture's epoch.  Force the next block to reset the resampler
+        # and mark a discontinuity, exactly as an in-place restart does.
+        self._worker_last_epoch = -1
 
     def _set_error(self, message: str) -> None:
         self._last_error = message
@@ -1049,6 +1074,7 @@ class AudioChannelService:
             if self._dispatcher is not None and self._dispatcher.is_alive():
                 return
             self._dispatch_stop.clear()
+            self._dispatch_wakeup.clear()
             self._dispatcher = threading.Thread(
                 target=self._dispatcher_loop,
                 name="vsl-audio-dispatcher",
@@ -1059,7 +1085,12 @@ class AudioChannelService:
     def _dispatcher_loop(self) -> None:
         while not self._dispatch_stop.is_set() or self._pending_dispatch():
             if not self._pending_dispatch():
-                self._dispatch_stop.wait(0.005)
+                # Clear-then-recheck: an offer() between the check above and
+                # clear() is caught by the recheck, so no wakeup is lost.  The
+                # timeout is only a safety net, not the delivery mechanism.
+                self._dispatch_wakeup.clear()
+                if not self._pending_dispatch():
+                    self._dispatch_wakeup.wait(0.25)
                 continue
             with self._state_lock:
                 consumers = [c for c in self._consumers if c.has_callbacks]
@@ -1076,6 +1107,7 @@ class AudioChannelService:
 
     def _stop_dispatcher(self) -> None:
         self._dispatch_stop.set()
+        self._dispatch_wakeup.set()
         dispatcher = self._dispatcher
         if dispatcher is not None:
             dispatcher.join(timeout=2.0)

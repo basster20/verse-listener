@@ -49,7 +49,7 @@ Modal {
                         text: "Books"
                         color: Design.textPrimary
                         font.family: Design.uiFamily
-                        font.pixelSize: 13
+                        font.pixelSize: Design.fontBody
                         font.weight: Font.DemiBold
                     }
                     Item { width: parent.width - 120; height: 1 }
@@ -57,7 +57,7 @@ Modal {
                         text: App.workspace.bibleBooks.length + " books"
                         color: Design.textTertiary
                         font.family: Design.uiFamily
-                        font.pixelSize: 11
+                        font.pixelSize: Design.fontSmall
                     }
                 }
 
@@ -65,7 +65,7 @@ Modal {
                     id: bookFilter
                     objectName: "bibleBookFilter"
                     width: parent.width
-                    height: 36
+                    height: Math.round(36 * Design.uiScale)
                     placeholderText: "Filter books"
                     onTextChanged: App.workspace.setBibleBookFilter(text)
                 }
@@ -86,14 +86,14 @@ Modal {
                     section.criteria: ViewSection.FullString
                     section.delegate: Rectangle {
                         width: ListView.view ? ListView.view.width : 260
-                        height: 26
+                        height: Math.round(26 * Design.uiScale)
                         color: "transparent"
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: section
                             color: Design.textTertiary
                             font.family: Design.uiFamily
-                            font.pixelSize: 10
+                            font.pixelSize: Design.fontCaption
                             font.weight: Font.DemiBold
                             font.letterSpacing: 0.6
                         }
@@ -104,7 +104,7 @@ Modal {
                         required property var modelData
                         objectName: "bibleBook_" + modelData.name
                         width: ListView.view ? ListView.view.width : 260
-                        height: 34
+                        height: Math.round(34 * Design.uiScale)
                         // The highlight reads the live selection instead of the
                         // model, so choosing a book cannot replace the model
                         // (and drop the list back to the top).
@@ -127,7 +127,7 @@ Modal {
                             text: modelData.name
                             color: bookRow.isSelected ? Design.textPrimary : Design.textSecondary
                             font.family: Design.uiFamily
-                            font.pixelSize: 12
+                            font.pixelSize: Design.fontLabel
                             elide: Text.ElideRight
                         }
 
@@ -138,7 +138,7 @@ Modal {
                             text: modelData.chapterCount
                             color: Design.textTertiary
                             font.family: Design.uiFamily
-                            font.pixelSize: 10
+                            font.pixelSize: Design.fontCaption
                         }
 
                         MouseArea {
@@ -172,7 +172,7 @@ Modal {
                           : "Chapters"
                     color: Design.textPrimary
                     font.family: Design.uiFamily
-                    font.pixelSize: 13
+                    font.pixelSize: Design.fontBody
                     font.weight: Font.DemiBold
                     elide: Text.ElideRight
                 }
@@ -193,8 +193,8 @@ Modal {
                     delegate: Item {
                         required property var modelData
                         objectName: "bibleChapter_" + modelData
-                        width: 34
-                        height: 34
+                        width: Math.round(34 * Design.uiScale)
+                        height: Math.round(34 * Design.uiScale)
 
                         Rectangle {
                             anchors.fill: parent
@@ -210,7 +210,7 @@ Modal {
                             color: App.workspace.bibleChapter === modelData
                                    ? "#ffffff" : Design.textSecondary
                             font.family: Design.uiFamily
-                            font.pixelSize: 11
+                            font.pixelSize: Design.fontSmall
                         }
 
                         MouseArea {
@@ -264,7 +264,7 @@ Modal {
                         text: App.workspace.bibleStatus
                         color: Design.textPrimary
                         font.family: Design.uiFamily
-                        font.pixelSize: 13
+                        font.pixelSize: Design.fontBody
                         font.weight: Font.DemiBold
                     }
                     Item {
@@ -281,8 +281,8 @@ Modal {
                         // stable abbreviation, with the full name in the dropdown
                         // and tooltip, so neither header can clip.
                         width: root.compactColumns ? 96 : 220
-                        fieldHeight: 34
-                        height: 34
+                        fieldHeight: Math.round(34 * Design.uiScale)
+                        height: Math.round(34 * Design.uiScale)
                         abbreviateValue: root.compactColumns
                         anchors.verticalCenter: parent.verticalCenter
                         options: App.workspace.bibleTranslationOptions
@@ -311,8 +311,8 @@ Modal {
                         id: verseItem
                         required property var modelData
                         objectName: "bibleVerse_" + modelData.id
-                        width: 42
-                        height: 36
+                        width: Math.round(42 * Design.uiScale)
+                        height: Math.round(36 * Design.uiScale)
                         readonly property bool isSelected: App.workspace.bibleSelectedId === modelData.id
 
                         Rectangle {
@@ -329,7 +329,7 @@ Modal {
                             text: modelData.verse
                             color: verseItem.isSelected ? Design.textPrimary : Design.textSecondary
                             font.family: Design.uiFamily
-                            font.pixelSize: 11
+                            font.pixelSize: Design.fontSmall
                         }
 
                         MouseArea {
@@ -360,7 +360,7 @@ Modal {
                             text: App.workspace.biblePreview.reference || "Select a verse to preview"
                             color: Design.textPrimary
                             font.family: Design.uiFamily
-                            font.pixelSize: 12
+                            font.pixelSize: Design.fontLabel
                             font.weight: Font.DemiBold
                         }
 
@@ -381,7 +381,7 @@ Modal {
                                 text: App.workspace.biblePreview.text || ""
                                 color: Design.textSecondary
                                 font.family: Design.uiFamily
-                                font.pixelSize: 12
+                                font.pixelSize: Design.fontLabel
                                 lineHeight: 1.25
                                 wrapMode: Text.WordWrap
                             }
@@ -394,7 +394,7 @@ Modal {
 
     Row {
         width: parent.width
-        height: 46
+        height: Math.round(46 * Design.uiScale)
         spacing: 10
 
         Text {
@@ -411,7 +411,7 @@ Modal {
             color: App.workspace.bibleTranslationNotice !== "" ? "#e0a37d"
                                                                 : Design.textTertiary
             font.family: Design.uiFamily
-            font.pixelSize: 11
+            font.pixelSize: Design.fontSmall
             elide: Text.ElideRight
         }
 
@@ -419,7 +419,7 @@ Modal {
 
         AppButton {
             objectName: "bibleCloseButton"
-            width: 96
+            width: Math.round(96 * Design.uiScale)
             label: "Close"
             variant: "soft"
             onClicked: App.workspace.closeBibleBrowser()
@@ -427,7 +427,7 @@ Modal {
 
         AppButton {
             objectName: "biblePresentButton"
-            width: 132
+            width: Math.round(132 * Design.uiScale)
             label: "Present"
             variant: "primary"
             enabled: App.workspace.bibleSelectedId !== ""

@@ -31,6 +31,11 @@ from .models import AudioBlock, ChannelMetrics, DB_FLOOR, _to_db
 
 __all__ = ["ChannelAnalyzer"]
 
+#: Correlation at which a channel is flagged as a copy of a lower channel,
+#: and below which the flag clears again (hysteresis).
+_COPY_SET = 0.999
+_COPY_CLEAR = 0.99
+
 
 class _ChannelState:
     __slots__ = (
@@ -46,6 +51,7 @@ class _ChannelState:
         "blocks",
         "last_update",
         "clipping",
+        "duplicate_of",
     )
 
     def __init__(self, index: int) -> None:
@@ -61,6 +67,7 @@ class _ChannelState:
         self.blocks = 0
         self.last_update = 0.0
         self.clipping = False
+        self.duplicate_of: Optional[int] = None
 
     def metrics(self) -> ChannelMetrics:
         level = float(np.sqrt(self.level_sq)) if self.level_sq > 0 else 0.0
@@ -79,6 +86,7 @@ class _ChannelState:
             blocks_analyzed=self.blocks,
             last_update=self.last_update,
             available=True,
+            duplicate_of=self.duplicate_of,
         )
 
 
@@ -116,6 +124,7 @@ class ChannelAnalyzer:
         t = block.timestamp
         activity_linear = 10.0 ** (self.activity_threshold_db / 20.0)
         silence_linear = 10.0 ** (self.silence_threshold_db / 20.0)
+        copies = self._copied_channels(samples, silence_linear) if n else {}
 
         for state in self._states:
             mono = samples[:, state.index]
@@ -145,6 +154,14 @@ class ChannelAnalyzer:
                 state.clipping = clip_fraction > 0.0
                 if state.clipping:
                     state.clip_count += 1
+                if state.index in copies:
+                    match, best = copies[state.index]
+                    # Hysteresis: set at 0.999, clear only below 0.99, and
+                    # keep the verdict through blocks without signal.
+                    if match is not None:
+                        state.duplicate_of = match
+                    elif best < _COPY_CLEAR:
+                        state.duplicate_of = None
 
                 # --- activity with hysteresis + hold ----------------------
                 if rms >= activity_linear:
@@ -165,6 +182,42 @@ class ChannelAnalyzer:
                     else:
                         state.silent_since = None
                         state.silent = False
+
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _copied_channels(samples: np.ndarray, floor: float) -> Dict[int, tuple]:
+        """Channels whose waveform repeats a lower channel's in this block.
+
+        Separate microphones never reach a 0.999 correlation, not even two
+        capsules of one array.  Channels made from one signal do: the
+        Windows shared audio engine copies its mixed mono into every channel
+        of a multichannel endpoint, and a summed mixer bus does the same.
+        Only channels with signal above ``floor`` get a verdict:
+        ``{index: (lower_index_or_None, best_correlation)}``.  Cost is one
+        small Gram matrix per block (k x k for k live channels), computed in
+        float32 after centring each channel (so a DC offset cannot cancel the
+        signal); measured within 3e-7 of a float64 computation.
+        """
+        if samples.ndim != 2 or samples.shape[1] < 2:
+            return {}
+        power = np.einsum("ij,ij->j", samples, samples) / samples.shape[0]
+        live = np.flatnonzero(power >= floor * floor)
+        if live.size < 2:
+            return {}
+        block = samples[:, live]            # a copy (fancy indexing)
+        block -= block.mean(axis=0, dtype=np.float64).astype(block.dtype)
+        gram = (block.T @ block).astype(np.float64)
+        norms = np.sqrt(np.diag(gram))
+        norms[norms == 0.0] = np.inf
+        corr = gram / np.outer(norms, norms)
+        verdicts: Dict[int, tuple] = {int(live[0]): (None, 0.0)}
+        for pos in range(1, live.size):
+            lower = corr[pos, :pos]
+            best_pos = int(np.argmax(lower))
+            best = float(lower[best_pos])
+            match = int(live[best_pos]) if best >= _COPY_SET else None
+            verdicts[int(live[pos])] = (match, best)
+        return verdicts
 
     # ------------------------------------------------------------------
     def get_metrics(self) -> Dict[int, ChannelMetrics]:

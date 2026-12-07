@@ -59,6 +59,11 @@ def _surface_name(tool) -> str:
     return _child(tool, "navToolSurface").property("color").name()
 
 
+def _surface_argb(tool) -> str:
+    # N-1.16: tools rest on a transparent surface, so compare alpha as well.
+    return _child(tool, "navToolSurface").property("color").name(QColor.NameFormat.HexArgb)
+
+
 def _contrast(first: str, second: str) -> float:
     def luminance(name: str) -> float:
         colour = QColor(name)
@@ -119,7 +124,8 @@ def test_alerts_surface_uses_the_theme_value_and_leaves_other_tools_alone(
         alerts = _tool(view, "Alerts")
         outputs = _tool(view, "Outputs")
         assert alerts is not None and outputs is not None
-        assert _surface_name(alerts) == str(controller.design.surface1).lower()
+        # No override: Alerts rests on the same shared surface as every tool.
+        assert _surface_argb(alerts) == _surface_argb(outputs)
         outputs_before = _surface_name(outputs)
         icon_before = _child(alerts, "navToolIcon").property("color").name()
 
@@ -155,7 +161,7 @@ def test_alerts_surface_uses_the_theme_value_and_leaves_other_tools_alone(
         # Clearing the override returns this tool to the shared navigation token.
         controller.themes.activeTheme.alertsNavColor = ""
         QTest.qWait(280)
-        assert _surface_name(alerts) == str(controller.design.surface1).lower()
+        assert _surface_argb(alerts) == _surface_argb(outputs)
     finally:
         view.close()
         view.deleteLater()
@@ -166,8 +172,9 @@ def test_switching_themes_applies_each_themes_alerts_background(qapp, data_dir: 
     view = _view(controller)
     try:
         alerts = _tool(view, "Alerts")
-        assert alerts is not None
-        shared = str(controller.design.surface1).lower()
+        outputs = _tool(view, "Outputs")
+        assert alerts is not None and outputs is not None
+        shared = _surface_argb(outputs)
 
         controller.themes.activeTheme.alertsNavColor = "#204060"
         QTest.qWait(280)
@@ -177,7 +184,7 @@ def test_switching_themes_applies_each_themes_alerts_background(qapp, data_dir: 
         controller.themes.selectById("selah")
         QTest.qWait(300)
         assert controller.themes.activeTheme.alertsNavColor == ""
-        assert _surface_name(alerts) == shared
+        assert _surface_argb(alerts) == shared
 
         # Editing the newly selected theme changes the Alerts tool again.
         controller.themes.activeTheme.alertsNavColor = "#600020"

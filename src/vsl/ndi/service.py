@@ -137,6 +137,10 @@ class NdiOutput(QObject):
         self._render_error = ""
         self._last_rendered_ns = 0
         self._dirty = False
+        # A real change (verse, theme, output, start) earns one settle frame;
+        # the settle and keepalive grabs do not, or each would schedule the next.
+        self._change_pending = False
+        self._grab_for_change = False
         self._last_push = -1e9
         self._keepalive = 1.0
         self._frames = 0
@@ -165,7 +169,7 @@ class NdiOutput(QObject):
         self._settle = QTimer(self)
         self._settle.setSingleShot(True)
         self._settle.setInterval(SETTLE_MS)
-        self._settle.timeout.connect(self.markDirty)
+        self._settle.timeout.connect(self._settle_due)
 
         # Everything that changes the shared composition dirties the frame.
         self._presentation.verseChanged.connect(self._on_presented)
@@ -297,7 +301,7 @@ class NdiOutput(QObject):
             return False
         # NDI renders its own fixed-size canvas: it must not open a window.
         if not self._ensure_output():
-            self._fail("The broadcast canvas is not available. Restart VSL and try again.")
+            self._fail("The broadcast canvas is not available. Restart LVX and try again.")
             return False
         self._grab_pending = False
         self._grab_requested_ns = 0
@@ -327,6 +331,7 @@ class NdiOutput(QObject):
         self._error = ""
         self._source_ok = True
         self._dirty = True
+        self._change_pending = True
         self._last_push = -1e9
         self._pump.start()
         self._poll.start()
@@ -386,6 +391,12 @@ class NdiOutput(QObject):
 
     @Slot()
     def markDirty(self) -> None:
+        self._dirty = True
+        self._change_pending = True
+
+    def _settle_due(self) -> None:
+        """Grab the settle frame. It is not a change, so it schedules no other."""
+
         self._dirty = True
 
     @Slot()
@@ -472,18 +483,22 @@ class NdiOutput(QObject):
             self._dirty = False
             self._grab_pending = True
             self._grab_requested_ns = now_ns
+            self._grab_for_change, self._change_pending = self._change_pending, False
             if not request(self._deliver_frame):
                 self._grab_pending = False
                 self._grab_requested_ns = 0
+                self._change_pending = self._change_pending or self._grab_for_change
                 self._mark_source_lost()
             return
         self._dirty = False
+        changed, self._change_pending = self._change_pending, False
         frame = self._source.grab()
         if frame is None:
+            self._change_pending = self._change_pending or changed
             self._mark_source_lost()
             return
         self._grab_ms = getattr(self._source, "last_grab_ms", 0.0)
-        self._push_frame(sender, frame)
+        self._push_frame(sender, frame, changed=changed)
 
     def _deliver_frame(self, frame) -> None:
         """Callback for the asynchronous canvas grab."""
@@ -493,13 +508,16 @@ class NdiOutput(QObject):
         sender = self._sender
         if sender is None or not sender.running:
             return
+        changed = self._grab_for_change
+        self._grab_for_change = False
         if frame is None:
+            self._change_pending = self._change_pending or changed
             self._mark_source_lost()
             return
         self._grab_ms = getattr(self._source, "last_grab_ms", 0.0)
-        self._push_frame(sender, frame)
+        self._push_frame(sender, frame, changed=changed)
 
-    def _push_frame(self, sender: NdiSender, frame) -> None:
+    def _push_frame(self, sender: NdiSender, frame, *, changed: bool = True) -> None:
         if not self._source_ok:
             self._source_ok = True
             self._state = STATE_SENDING
@@ -529,7 +547,10 @@ class NdiOutput(QObject):
         )
         # Assets that load asynchronously (background image, font) repaint just
         # after the change; one settle frame keeps NDI in step with the window.
-        if not self._settle.isActive():
+        # Only a change schedules it, timed from the latest change. A settle or
+        # keepalive frame scheduling another would re-grab a static slide about
+        # three times a second instead of once.
+        if changed:
             self._settle.start()
         self._publish()
 

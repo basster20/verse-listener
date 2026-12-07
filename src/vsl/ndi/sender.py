@@ -19,7 +19,10 @@ from typing import Callable, Protocol
 
 from .frame import FPS_NTSC, Frame
 
-DEFAULT_SOURCE_NAME = "VSL"
+DEFAULT_SOURCE_NAME = "LVX"
+#: The default before the LVX rename. A saved name equal to it was never
+#: chosen by the operator, so it follows the new default.
+LEGACY_DEFAULT_SOURCE_NAME = "VSL"
 MAX_SOURCE_NAME = 48
 
 STATE_STOPPED = "stopped"
@@ -85,6 +88,7 @@ class RuntimeNdiBackend:
         self.height = 0
         self.sent = 0
         self._buffer = None
+        self._frame: Frame | None = None
 
     def open(self, name: str, fps_n: int, fps_d: int) -> None:
         import NDIlib as ndi
@@ -118,10 +122,13 @@ class RuntimeNdiBackend:
             raise RuntimeError("NDI sender is not open.")
         # ndi-python takes a numpy array (its pybind signature is ArrayLike of
         # uint8) and keeps a pointer to it for the synchronous send call, so the
-        # array is held here as well as on the frame object.
+        # array is held here as well as on the frame object. The array is a view
+        # of the frame's pixels (often the QImage's own buffer), so the frame
+        # that owns that memory is held for exactly as long as the array.
         import numpy as np
 
         buffer = np.frombuffer(frame.data, dtype=np.uint8).reshape(frame.height, frame.stride)
+        self._frame = frame
         self._buffer = buffer
         video.data = buffer
         video.xres = frame.width
@@ -137,6 +144,8 @@ class RuntimeNdiBackend:
         sender = self._sender
         self._sender = None
         self._video = None
+        self._buffer = None
+        self._frame = None
         if ndi is not None and sender is not None:
             try:
                 ndi.send_destroy(sender)

@@ -112,7 +112,7 @@ class WindowOutputBackend:
             return False, self._controller.message or "The output window could not be opened."
         view = self._controller.view(PROGRAM_CHANNEL)
         if view is not None:
-            view.setTitle("VSL · HDMI output" if self.mode == MODE_HDMI else "VSL · Program output")
+            view.setTitle("LVX · HDMI output" if self.mode == MODE_HDMI else "LVX · Program output")
         self._controller.setFullScreen(PROGRAM_CHANNEL, not windowed)
         return True, note
 

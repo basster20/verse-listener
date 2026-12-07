@@ -53,7 +53,7 @@ The optional semantic pack is copied **only** when `semantic/mappings/dual_embed
 |---|---|---|
 | Hardcoded development paths in `src/` | **PASS — none** | Regex scan for drive letters, `\Users\`, `Desktop\`, `/home/<user>`: 0 matches |
 | Resource root independent of CWD | **PASS** | `_resource_root()` uses `sys._MEIPASS` when frozen, otherwise the project directory |
-| User-writable data location | **PASS** | `QStandardPaths.AppConfigLocation` with `applicationName="VSL"` → `C:\Users\DELL\AppData\Local\VSL\VSL` |
+| User-writable data location | **PASS** | `QStandardPaths.AppConfigLocation` with `applicationName="VSL"` → `<user>\AppData\Local\VSL\VSL` |
 | Logs location | **PASS** | `%LOCALAPPDATA%\VSL\logs\nemo-speech.log`, rotated |
 | Bible corpora resolution | **PASS** | `corpus.search_dirs()` includes the bundle `assets/bible`; 5 translations loaded, 66 books each |
 | QML discovery | **PASS** | `qml/` copied as data; operator view and broadcast canvas load on this machine |

@@ -28,7 +28,7 @@ MODES = (MODE_NONE, MODE_NDI, MODE_DIRECT, MODE_HDMI)
 MODE_LABELS = {
     MODE_NONE: "Disabled",
     MODE_NDI: "NDI",
-    MODE_DIRECT: "VSL Direct Output",
+    MODE_DIRECT: "LVX Direct Output",
     MODE_HDMI: "HDMI Output",
 }
 
@@ -193,7 +193,9 @@ class OutputConfiguration(QObject):
         self._display_index = 0
         self._display_name = ""
         self._fullscreen = False
-        self._ndi_name = "VSL"
+        from ..ndi.sender import DEFAULT_SOURCE_NAME
+
+        self._ndi_name = DEFAULT_SOURCE_NAME
         self._start_on_launch = False
         self._restore_issue = ""
         self._restore(repository.load())
@@ -233,9 +235,14 @@ class OutputConfiguration(QObject):
         self._fullscreen = _as_bool(document.get("fullscreen"), False)
         ndi = document.get("ndi")
         if isinstance(ndi, dict):
-            from ..ndi.sender import sanitize_source_name
+            from ..ndi.sender import (DEFAULT_SOURCE_NAME, LEGACY_DEFAULT_SOURCE_NAME,
+                                      sanitize_source_name)
 
-            self._ndi_name = sanitize_source_name(ndi.get("source_name"))
+            name = sanitize_source_name(ndi.get("source_name"))
+            # The pre-rename default was saved like any other value; it moves
+            # with the default. A name the operator typed is kept as typed.
+            self._ndi_name = (DEFAULT_SOURCE_NAME if name == LEGACY_DEFAULT_SOURCE_NAME
+                              else name)
         self._start_on_launch = _as_bool(document.get("start_on_launch"), False)
 
     def as_dict(self) -> dict:

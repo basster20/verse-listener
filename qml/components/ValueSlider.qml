@@ -15,7 +15,7 @@ Column {
     property string displayText: ""
     // Alerts uses the VSL 14 px label; the inspector keeps its compact
     // 12 px row so this shared control does not reflow unrelated panels.
-    property int labelSize: 12
+    property int labelSize: Design.fontLabel
 
     signal moved(real value)
 
@@ -36,7 +36,7 @@ Column {
             font.family: Design.uiFamily
             font.pixelSize: root.labelSize
             font.weight: Font.Medium
-            font.letterSpacing: -0.42
+            font.letterSpacing: -0.42 * Design.trackingScale
         }
 
         Text {
@@ -47,15 +47,15 @@ Column {
                   : root.value.toFixed(root.decimals) + root.suffix
             color: Design.textSecondary
             font.family: Design.uiFamily
-            font.pixelSize: 12
-            font.letterSpacing: -0.36
+            font.pixelSize: Design.fontLabel
+            font.letterSpacing: -0.36 * Design.trackingScale
         }
     }
 
     Slider {
         id: slider
         width: parent.width
-        height: 22
+        height: Math.round(22 * Design.uiScale)
         from: root.from
         to: root.to
         stepSize: root.stepSize

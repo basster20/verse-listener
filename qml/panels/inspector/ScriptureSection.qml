@@ -28,7 +28,7 @@ Section {
             text: "Not installed on this machine — rendering with " + (root.theme ? root.theme.resolvedFontFamily : "")
             color: Design.textTertiary
             font.family: Design.uiFamily
-            font.pixelSize: 10
+            font.pixelSize: Design.fontCaption
         }
     }
 
@@ -105,7 +105,7 @@ Section {
 
         Trough {
             iconOnly: true
-            segmentHeight: 36
+            segmentHeight: Math.round(36 * Design.uiScale)
             options: [
                 { value: 0, icon: "align-left" },
                 { value: 1, icon: "align-center" },

@@ -77,6 +77,6 @@ Section {
         text: "Hard offset shadow. Blur and outline are not implemented in N-1."
         color: Design.textTertiary
         font.family: Design.uiFamily
-        font.pixelSize: 10
+        font.pixelSize: Design.fontCaption
     }
 }

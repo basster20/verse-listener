@@ -175,6 +175,11 @@ class TranscriptAdapter:
                 "segmentId": segment,
             }
             self._final_order.append(utterance)
+            # Drop the committed snapshots that left the display window too;
+            # keeping their dicts would make a long listening session retain one
+            # entry per utterance even though only 200 can ever be shown again.
+            for expired in self._final_order[:-200]:
+                self._finalized.pop(expired, None)
             del self._final_order[:-200]
         else:
             # ``discarded``/``unfinalized`` close the active hypothesis without

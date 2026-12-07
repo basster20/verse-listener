@@ -30,6 +30,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -42,6 +43,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any, Callable
 
+import numpy as np
 from websockets.asyncio.client import connect
 
 from ..process_ownership import (
@@ -126,6 +128,177 @@ def model_directory() -> Path:
 
 def runtime_directory() -> Path:
     return resource_root() / "runtime" / "nemo-speech" / RUNTIME_VERSION / "bin"
+
+
+# ------------------------------------------------------- NVIDIA acceleration
+#
+# The CPU runtime above is always installed and is always the fallback. A
+# computer with an NVIDIA GPU can run the official CUDA build of the *same*
+# runtime release (same tag, same model, same server protocol) placed in
+# runtime/nemo-speech/0.3.0-cuda/bin. It is not bundled with LVX: the Windows
+# CUDA archive is about 485 MB. Measured on an integrated Intel GPU (Vulkan
+# build), a GPU only frees the CPU; it did not make first words faster, so the
+# option exists for NVIDIA cards, not for integrated graphics.
+ACCELERATION_CPU = "cpu"
+ACCELERATION_NVIDIA = "nvidia"
+ACCELERATIONS = (ACCELERATION_CPU, ACCELERATION_NVIDIA)
+CUDA_RUNTIME_ASSET = f"nemo-speech-{RUNTIME_VERSION}-windows-x86_64-cuda.zip"
+CUDA_RUNTIME_BYTES = 508_625_181
+CUDA_RUNTIME_SHA256 = "d0d32ae1bf6ee0534767a47b2aa0e9e2ff6fe39643465c0baae9301d04f6ed42"
+REQUIRED_CUDA_RUNTIME_FILES = (
+    "nemo-speech.exe",
+    "nemo_speech_asr.dll",
+    "ggml.dll",
+    "ggml-base.dll",
+    "ggml-cuda.dll",
+)
+#: A GPU server that is not ready by then is abandoned for the CPU runtime.
+GPU_READY_TIMEOUT = 60.0
+
+_acceleration = ACCELERATION_CPU
+#: Why this process stopped using the GPU runtime ("" while it may use it).
+_gpu_fallback = ""
+#: Whether the server this process started is the GPU runtime.
+_running_gpu = False
+_nvidia_cache: dict | None = None
+_nvidia_lock = threading.Lock()
+
+
+def cuda_runtime_directory() -> Path:
+    return (resource_root() / "runtime" / "nemo-speech"
+            / f"{RUNTIME_VERSION}-cuda" / "bin")
+
+
+def cuda_binary_path() -> str:
+    override = _env("NEMOTRON_CUDA_BIN")
+    if override:
+        return os.path.abspath(os.path.expandvars(os.path.expanduser(override)))
+    name = "nemo-speech.exe" if os.name == "nt" else "nemo-speech"
+    return str(cuda_runtime_directory() / name)
+
+
+def cuda_runtime_installed() -> bool:
+    exe = cuda_binary_path()
+    if _env("NEMOTRON_CUDA_BIN"):
+        return os.path.isfile(exe)
+    folder = os.path.dirname(exe)
+    return all(os.path.isfile(os.path.join(folder, name))
+               for name in REQUIRED_CUDA_RUNTIME_FILES)
+
+
+def _nvidia_smi() -> str:
+    found = shutil.which("nvidia-smi")
+    if found:
+        return found
+    candidate = os.path.join(os.environ.get("SystemRoot") or r"C:\Windows",
+                             "System32", "nvidia-smi.exe")
+    return candidate if os.path.isfile(candidate) else ""
+
+
+def parse_nvidia_smi(output: str) -> dict:
+    """The first GPU from ``--query-gpu=name,memory.total --format=csv,noheader,nounits``."""
+
+    for line in str(output or "").splitlines():
+        parts = [part.strip() for part in line.split(",")]
+        if parts and parts[0]:
+            try:
+                memory = int(float(parts[1])) if len(parts) > 1 else 0
+            except ValueError:
+                memory = 0
+            return {"found": True, "name": parts[0], "memoryMb": memory, "error": ""}
+    return {"found": False, "name": "", "memoryMb": 0, "error": "no NVIDIA GPU listed"}
+
+
+def detect_nvidia_gpu(refresh: bool = False) -> dict:
+    """Find an NVIDIA GPU through its driver's ``nvidia-smi``; cached per process.
+
+    Every NVIDIA display driver installs ``nvidia-smi``. Without it there is no
+    usable CUDA driver either, so "not found" is the right answer.
+    """
+
+    global _nvidia_cache
+    with _nvidia_lock:
+        if _nvidia_cache is not None and not refresh:
+            return dict(_nvidia_cache)
+        tool = _nvidia_smi()
+        if not tool:
+            info = {"found": False, "name": "", "memoryMb": 0,
+                    "error": "no NVIDIA driver found"}
+        else:
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+            try:
+                result = subprocess.run(
+                    [tool, "--query-gpu=name,memory.total",
+                     "--format=csv,noheader,nounits"],
+                    capture_output=True, text=True, timeout=5, creationflags=flags,
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                info = {"found": False, "name": "", "memoryMb": 0,
+                        "error": f"nvidia-smi failed: {exc}"}
+            else:
+                if result.returncode == 0:
+                    info = parse_nvidia_smi(result.stdout)
+                else:
+                    info = {"found": False, "name": "", "memoryMb": 0,
+                            "error": f"nvidia-smi exited with code {result.returncode}"}
+        _nvidia_cache = info
+        return dict(info)
+
+
+def set_acceleration(mode: str) -> str:
+    """Choose the runtime for the next server this process starts."""
+
+    global _acceleration
+    value = str(mode or "").lower()
+    _acceleration = value if value in ACCELERATIONS else ACCELERATION_CPU
+    return _acceleration
+
+
+def acceleration() -> str:
+    return _acceleration
+
+
+def gpu_selected() -> bool:
+    """Whether the next server this process starts will be the GPU runtime."""
+
+    if _acceleration != ACCELERATION_NVIDIA or _gpu_fallback:
+        return False
+    if _env("NEMOTRON_BIN"):
+        # An explicit runtime override always wins (benchmarks, support).
+        return False
+    return cuda_runtime_installed() and detect_nvidia_gpu().get("found") is True
+
+
+def gpu_running() -> bool:
+    """Whether the server this process started is the GPU runtime."""
+
+    return bool(_running_gpu)
+
+
+def acceleration_status() -> dict:
+    gpu = detect_nvidia_gpu()
+    return {
+        "requested": _acceleration,
+        "gpuFound": bool(gpu.get("found")),
+        "gpuName": str(gpu.get("name") or ""),
+        "gpuMemoryMb": int(gpu.get("memoryMb") or 0),
+        "gpuError": str(gpu.get("error") or ""),
+        "runtimeInstalled": cuda_runtime_installed(),
+        "runtimeFolder": str(os.path.dirname(cuda_binary_path())),
+        "runtimeAsset": CUDA_RUNTIME_ASSET,
+        "runtimeBytes": CUDA_RUNTIME_BYTES,
+        "fallbackReason": _gpu_fallback,
+        "willUseGpu": gpu_selected(),
+        "usingGpu": bool(_running_gpu),
+    }
+
+
+def _is_gpu_binary(exe: str) -> bool:
+    try:
+        return (os.path.normcase(os.path.abspath(exe))
+                == os.path.normcase(os.path.abspath(cuda_binary_path())))
+    except (TypeError, ValueError):
+        return False
 
 
 HOST = "127.0.0.1"
@@ -213,12 +386,22 @@ def model_path() -> str:
     return str(model_directory() / MODEL_FILE)
 
 
-def binary_path() -> str:
+def cpu_binary_path() -> str:
+    """The always-installed CPU runtime (or an explicit runtime override)."""
+
     override = _env("NEMOTRON_BIN")
     if override:
         return os.path.abspath(os.path.expandvars(os.path.expanduser(override)))
     name = "nemo-speech.exe" if os.name == "nt" else "nemo-speech"
     return str(runtime_directory() / name)
+
+
+def binary_path() -> str:
+    """The runtime the next server will run: the NVIDIA build when selected."""
+
+    if gpu_selected():
+        return cuda_binary_path()
+    return cpu_binary_path()
 
 
 def model_ready() -> bool:
@@ -294,26 +477,12 @@ def _write_model_verification(key: tuple[str, int, int], digest: str) -> None:
         log.warning("could not persist model verification cache", exc_info=True)
 
 
-def verify_runtime() -> dict:
-    """Verify the VSL-owned native runtime and its pinned version."""
-
-    exe = binary_path()
-    runtime = runtime_directory()
-    if not os.path.isfile(exe):
-        raise RuntimeError(
-            f"Speech runtime is missing from {runtime}. Restore the VSL runtime files."
-        )
-    missing = [name for name in REQUIRED_RUNTIME_FILES
-               if not os.path.isfile(os.path.join(runtime, name))]
-    if missing:
-        raise RuntimeError(
-            "Speech runtime is incomplete; missing " + ", ".join(missing)
-        )
+def _runtime_version(exe: str, cwd: str | os.PathLike) -> str:
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
     try:
         result = subprocess.run(
             [exe, "--version"], capture_output=True, text=True, timeout=15,
-            creationflags=flags, cwd=runtime,
+            creationflags=flags, cwd=cwd,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         raise RuntimeError(f"Speech runtime could not start: {exc}") from exc
@@ -322,7 +491,44 @@ def verify_runtime() -> dict:
         raise RuntimeError(
             f"Speech runtime version mismatch: expected {RUNTIME_VERSION}, got {output!r}"
         )
-    return {"binary": exe, "version": RUNTIME_VERSION, "output": output}
+    return output
+
+
+def verify_runtime() -> dict:
+    """Verify the VSL-owned native runtime and its pinned version.
+
+    The CPU runtime is always verified: it is the fallback for every machine.
+    When the NVIDIA runtime is selected it is checked too; a failure there
+    switches this process back to the CPU instead of failing startup.
+    """
+
+    global _gpu_fallback
+    exe = cpu_binary_path()
+    runtime = runtime_directory()
+    if not os.path.isfile(exe):
+        raise RuntimeError(
+            f"Speech runtime is missing from {runtime}. Restore the LVX runtime files."
+        )
+    missing = [name for name in REQUIRED_RUNTIME_FILES
+               if not os.path.isfile(os.path.join(runtime, name))]
+    if missing:
+        raise RuntimeError(
+            "Speech runtime is incomplete; missing " + ", ".join(missing)
+        )
+    output = _runtime_version(exe, runtime)
+    report = {"binary": exe, "version": RUNTIME_VERSION, "output": output,
+              "acceleration": ACCELERATION_CPU}
+    if gpu_selected():
+        gpu_exe = cuda_binary_path()
+        try:
+            gpu_output = _runtime_version(gpu_exe, os.path.dirname(gpu_exe))
+        except RuntimeError as exc:
+            _gpu_fallback = f"NVIDIA speech runtime check failed: {exc}"
+            log.warning("%s; using the CPU runtime", _gpu_fallback)
+        else:
+            report.update({"binary": gpu_exe, "gpuOutput": gpu_output,
+                           "acceleration": ACCELERATION_NVIDIA})
+    return report
 
 
 def verify_installation(progress=None) -> dict:
@@ -601,15 +807,23 @@ def serve_command(exe: str | None = None) -> list[str]:
     """
 
     exe = exe or binary_path()
+    use_gpu = _is_gpu_binary(exe)
     command = [
         exe, "serve", "--asr-model", model_path(),
         "--host", HOST, "--port", str(PORT),
         "--no-ui",
-        "--asr.backend.gpu", "-1",
+        "--asr.backend.gpu", "0" if use_gpu else "-1",
         "--endpointing",
         "--stop-history-eou-ms", str(ENDPOINTING_MS),
         "--threads", _env("NEMOTRON_HTTP_THREADS", "2"),
     ]
+    if use_gpu:
+        # One live stream needs no server batching. With it on (the server
+        # default) the GPU build of this release aborted after warm-up with
+        # GGML_ASSERT(ne1 == ne11); off, it was ready in seconds. On the CPU
+        # turning it off changed nothing measurable, so the CPU keeps the
+        # shipped default. See docs/GPU_VULKAN_BENCHMARK.md.
+        command.append("--asr.batching.enabled=false")
     try:
         # Measured on the reference i5: 3 inference threads cut sustained
         # machine CPU from 83% to 30-34% with identical transcripts, no drops
@@ -628,13 +842,14 @@ def serve_command(exe: str | None = None) -> list[str]:
 
 
 def _spawn() -> subprocess.Popen:
-    global _log, _last_error
+    global _log, _last_error, _running_gpu
     # The server is a child of this VSL process and must die with it even if
     # the operator kills the application instead of closing its window.
     install_process_job()
     exe = binary_path()
     if not exe or not os.path.isfile(exe):
-        raise RuntimeError("Speech runtime is missing from VSL's managed runtime folder.")
+        raise RuntimeError("Speech runtime is missing from LVX's managed runtime folder.")
+    _running_gpu = _is_gpu_binary(exe)
     _verify_model_file()
 
     log_dir = os.path.join(_local_appdata(), "VSL", "logs")
@@ -654,6 +869,7 @@ def _spawn() -> subprocess.Popen:
     _log.write(
         f"\n[{time.strftime('%Y-%m-%d %H:%M:%S')}] "
         f"starting {exe} with {MODEL_NAME}\n"
+        f"acceleration={'nvidia-gpu' if _running_gpu else 'cpu'} "
         f"streaming rnnt_right_context={right_context} "
         f"(rollback: VSL_NEMOTRON_RIGHT_CONTEXT=13)\n"
     )
@@ -679,6 +895,36 @@ def _spawn() -> subprocess.Popen:
         proc.pid, job_status().get("installed"), " ".join(command),
     )
     return proc
+
+
+def _forget_gpu_process() -> None:
+    global _running_gpu
+    _running_gpu = False
+
+
+def _fall_back_to_cpu(proc: subprocess.Popen, reason: str) -> subprocess.Popen:
+    """Stop a failed GPU server and start the CPU runtime in its place.
+
+    Called with the startup lock held. The reason is kept for the operator
+    (Settings shows it), and this process does not try the GPU again.
+    """
+
+    global _gpu_fallback, _process, _owned, _running_gpu
+    _gpu_fallback = reason
+    log.warning("%s; restarting speech on the CPU", reason)
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+    _running_gpu = False
+    _close_log()
+    replacement = _spawn()
+    _process = replacement
+    _owned = True
+    return replacement
 
 
 def _acquire_lock(cancel_event: threading.Event | None, timeout: float) -> bool:
@@ -725,6 +971,7 @@ def ensure_server(
             _owned = False
             _close_log()
             proc = None
+            _forget_gpu_process()
 
         if probe.get("ready"):
             if proc is None:
@@ -760,9 +1007,25 @@ def ensure_server(
             log.info("port %s is open but Nemotron is not ready; waiting for it", PORT)
 
         deadline = time.monotonic() + float(timeout)
+        # The GPU runtime gets a shorter leash: if it has not answered by then,
+        # speech starts on the CPU instead of leaving the operator waiting.
+        gpu_deadline = (time.monotonic() + min(float(timeout), GPU_READY_TIMEOUT)
+                        if proc is not None and _running_gpu else None)
         while time.monotonic() < deadline:
             if cancel_event is not None and cancel_event.is_set():
                 raise RuntimeError("server startup cancelled")
+            if proc is not None and _running_gpu and proc is _process:
+                failed = ""
+                if proc.poll() is not None:
+                    failed = f"NVIDIA speech runtime exited with code {proc.returncode}"
+                elif gpu_deadline is not None and time.monotonic() > gpu_deadline:
+                    failed = (f"NVIDIA speech runtime was not ready within "
+                              f"{int(GPU_READY_TIMEOUT)} s")
+                if failed:
+                    proc = _fall_back_to_cpu(proc, failed)
+                    gpu_deadline = None
+                    deadline = time.monotonic() + float(timeout)
+                    continue
             if proc is not None and proc.poll() is not None:
                 _last_error = f"nemo-speech exited with code {proc.returncode}"
                 log_path = os.path.join(_local_appdata(), "VSL", "logs", "nemo-speech.log")
@@ -830,6 +1093,7 @@ def shutdown(timeout: float = 10.0) -> dict:
                 _owned = False
                 _last_check = (0.0, None)
                 _close_log()
+                _forget_gpu_process()
         return {"ok": True, "stopped": stopped, "forced": forced,
                 "pid": proc.pid, "job": job_status()}
     finally:
@@ -1093,7 +1357,7 @@ class NemotronListener:
         if self.running():
             return {"ok": True, "already": True}
         if not _claim_listener(self):
-            self.error = "another NemotronListener is already active; VSL permits one live transcript stream"
+            self.error = "another NemotronListener is already active; LVX permits one live transcript stream"
             self._finished.set()
             return {"ok": False, "error": self.error}
         self._stop.clear()
@@ -1225,7 +1489,8 @@ class NemotronListener:
             self._first_audio_at = now
         self._last_audio_at = now
         try:
-            peak = max(abs(sample) for sample in memoryview(data).cast("h"))
+            values = np.frombuffer(data, dtype=np.int16)
+            peak = max(int(values.max()), -int(values.min()))
             if peak >= 300:
                 self._last_voice_at = now
         except (TypeError, ValueError, BufferError):

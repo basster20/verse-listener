@@ -1,12 +1,15 @@
-# VSL
+# LVX 2.0.0
 
-VSL is a native desktop application for live Scripture presentation, built with
+*Speak it. See it.*
+
+LVX, formerly VSL, is a native desktop application for live
+Scripture presentation, built with
 Python 3.13, PySide6 6.12 and Qt Quick/QML. It runs the operator window, the
 shared presentation canvas and every output from one application process.
 
 ## Features
 
-- A Theme Designer with VSL branding, a toolbar, three-column designer,
+- A Theme Designer with LVX branding, a toolbar, three-column designer,
   Scripture and theme libraries, output/settings/studio/Alerts sheets and local
   Help inside Settings.
 - Scripture drawn as live text through the Qt Quick scene graph: independent
@@ -14,7 +17,7 @@ shared presentation canvas and every output from one application process.
   wrapping, an auto-fit policy and no image-per-verse rendering.
 - Versioned structured themes (`schema_version: 1`), six built-in
   demonstrations, live propagation to every window, and import/export.
-- Exclusive output modes — NDI, VSL Direct Output or HDMI, exactly one active —
+- Exclusive output modes — NDI, LVX Direct Output or HDMI, exactly one active —
   with a configurable resolution (720p…4K presets or a validated custom size)
   rendered on one broadcast canvas, independent of the operator window.
 - One authoritative presentation state shared by all outputs.
@@ -35,12 +38,11 @@ shared presentation canvas and every output from one application process.
 cd native-prototype
 python -m venv .venv
 ./.venv/Scripts/python.exe -m pip install -e ".[dev]"   # POSIX: .venv/bin/python
-./.venv/Scripts/python.exe -m pip install -e ".[ndi]"   # optional: NDI output
 ```
 
-The `ndi` extra installs `ndi-python`; the **NDI Runtime** (or NDI Tools) must
-also be installed on the machine. Without either, the app runs normally and the
-Outputs sheet explains that NDI is unavailable. See
+The production dependencies include `ndi-python`; a packaged build also carries
+the **NDI Runtime** DLL. On a development machine without NDI, the app runs
+normally and the Outputs sheet explains that NDI is unavailable. See
 `docs/N1_5_NDI_IMPLEMENTATION.md`.
 
 ## Run
@@ -65,24 +67,26 @@ them.
 
 ## Outputs
 
-The Outputs sheet chooses **one** mode (Disabled / NDI / VSL Direct / HDMI), the
+The Outputs sheet chooses **one** mode (Disabled / NDI / LVX Direct / HDMI), the
 output resolution and the target display. Switching closes the previous output
 before the new one starts; the verse, theme and BLACK/CLEAR state survive the
 switch. Direct and HDMI letterbox the configured canvas on the chosen display;
 HDMI is a fullscreen window and never changes the OS display mode. Configuration
 is remembered in `data/outputs.json`, but nothing starts automatically.
 
-NDI starts and stops the sender (default source name `VSL`) and shows its live
+NDI starts and stops the sender (default source name `LVX`; installs
+that still had the old default `VSL` move to `LVX`, a name the operator
+typed is kept) and shows its live
 state, resolution, frame rate, frames sent and errors. Frames come from the
 configured broadcast canvas, so the transmitted size is the selected output
-resolution and no VSL output window is opened; verse, theme, BLACK, CLEAR and
+resolution and no LVX output window is opened; verse, theme, BLACK, CLEAR and
 RESTORE arrive as displayed.
 
 ## Scripture retrieval
 
 Retrieval is offline and local. With the search field empty (or typed but not
 submitted), the list is the six demonstration passages filtered by substring.
-Pressing Enter submits the query to the VSL retrieval engine and the list becomes
+Pressing Enter submits the query to the LVX retrieval engine and the list becomes
 its ranked results. Clicking a result previews it through the normal presentation
 state; Enter sends it live.
 
@@ -93,7 +97,7 @@ The engine has four paths behind one coordination point:
 - BM25 text retrieval;
 - embeddinggemma semantic retrieval.
 
-The semantic path reports `resources-missing` until the VSL semantic model,
+The semantic path reports `resources-missing` until the LVX semantic model,
 tokenizer, matrix and map are installed under the application resource root (or
 `VSL_SEMANTIC_ROOT`), and never substitutes another model. See
 `docs/N1_8_RETRIEVAL_ENGINE.md` for the resource contract, corpus compatibility,

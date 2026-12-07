@@ -7,11 +7,14 @@ Design points required by the brief and honoured here:
 
 * monitoring uses an *output* stream only — no additional hardware input
   capture stream is ever opened;
-* isolated-channel data is fed through a bounded buffer (``collections.deque``
-  with ``maxlen``) from the processing worker thread, never from the capture
-  callback;
-* the output callback only pops from the bounded buffer and fills silence
-  on underrun — no blocking operations, no allocation;
+* isolated-channel data is fed through a preallocated float32 ring buffer
+  from the processing worker thread, never from the capture callback;
+* the output callback copies at most two contiguous slices out of the ring
+  straight into PortAudio's buffer and zero-fills on underrun — no per-sample
+  Python work, no allocation, no blocking beyond a short copy under the lock;
+* ``stop()`` never holds the buffer lock while stopping the stream:
+  ``stream.stop()`` waits for an in-flight callback, and that callback needs
+  the lock (the classic PortAudio deadlock ``capture.py`` also avoids);
 * monitoring failures (device errors, disconnections) are caught and turned
   into monitor state + diagnostics; they NEVER terminate input capture and
   never affect ASR routing;
@@ -25,8 +28,6 @@ Monitoring is coupled to the channel-testing facility (see
 from __future__ import annotations
 
 import threading
-import time
-from collections import deque
 from typing import Any, Callable, Dict, Optional
 
 import numpy as np
@@ -59,6 +60,65 @@ def _default_output_stream_factory(device, samplerate, channels, dtype, callback
     )
 
 
+class _RingBuffer:
+    """Fixed-capacity float32 FIFO.  Not thread-safe: the caller holds a lock."""
+
+    __slots__ = ("_data", "_read", "_size")
+
+    def __init__(self, capacity: int) -> None:
+        self._data = np.zeros(max(1, int(capacity)), dtype=np.float32)
+        self._read = 0
+        self._size = 0
+
+    @property
+    def capacity(self) -> int:
+        return self._data.size
+
+    def __len__(self) -> int:
+        return self._size
+
+    def clear(self) -> None:
+        self._read = 0
+        self._size = 0
+
+    def write(self, samples: np.ndarray) -> int:
+        """Append samples, discarding the oldest on overflow; returns frames dropped."""
+        cap = self._data.size
+        n = samples.size
+        dropped = 0
+        if n >= cap:
+            # Only the newest `cap` samples can survive.
+            dropped = self._size + n - cap
+            self._data[:] = samples[n - cap:]
+            self._read = 0
+            self._size = cap
+            return dropped
+        overflow = self._size + n - cap
+        if overflow > 0:
+            self._read = (self._read + overflow) % cap
+            self._size -= overflow
+            dropped = overflow
+        start = (self._read + self._size) % cap
+        first = min(n, cap - start)
+        self._data[start:start + first] = samples[:first]
+        if first < n:
+            self._data[:n - first] = samples[first:]
+        self._size += n
+        return dropped
+
+    def read_into(self, out: np.ndarray) -> int:
+        """Copy up to ``out.size`` oldest samples into ``out``; returns count."""
+        cap = self._data.size
+        n = min(out.size, self._size)
+        first = min(n, cap - self._read)
+        out[:first] = self._data[self._read:self._read + first]
+        if first < n:
+            out[first:n] = self._data[:n - first]
+        self._read = (self._read + n) % cap
+        self._size -= n
+        return n
+
+
 class IsolatedChannelMonitor:
     """Bounded-buffer isolated playback of one channel under test.
 
@@ -80,7 +140,7 @@ class IsolatedChannelMonitor:
         self._factory = output_factory or _default_output_stream_factory
         self._buffer_seconds = float(buffer_seconds)
         self._lock = threading.Lock()
-        self._buf: deque = deque()
+        self._buf = _RingBuffer(1)
         self._capacity = 0
         self._sample_rate = 0
         self._stream: Optional[Any] = None
@@ -136,7 +196,7 @@ class IsolatedChannelMonitor:
             self._device = device
             self._sample_rate = int(sample_rate)
             self._capacity = max(1, int(self._sample_rate * self._buffer_seconds))
-            self._buf.clear()
+            self._buf = _RingBuffer(self._capacity)
             try:
                 self._stream = self._factory(
                     device, self._sample_rate, 1, "float32", self._on_output
@@ -160,21 +220,24 @@ class IsolatedChannelMonitor:
 
     def stop(self) -> None:
         """Stop monitoring and release the output stream (idempotent)."""
+        # The flag is set first: an in-flight callback then zero-fills without
+        # touching the buffer.  The stream is stopped OUTSIDE the lock because
+        # stream.stop() blocks until that callback returns.
+        self._stop_requested.set()
         with self._lock:
-            self._stop_requested.set()
             stream, self._stream = self._stream, None
             self._buf.clear()
             if self._state == MonitorState.RUNNING:
                 self._state = MonitorState.STOPPED
-            if stream is not None:
-                try:
-                    stream.stop()
-                except Exception:
-                    pass
-                try:
-                    stream.close()
-                except Exception:
-                    pass
+        if stream is not None:
+            try:
+                stream.stop()
+            except Exception:
+                pass
+            try:
+                stream.close()
+            except Exception:
+                pass
 
     # ------------------------------------------------------------------
     # Data path (processing worker thread)
@@ -193,17 +256,12 @@ class IsolatedChannelMonitor:
             return
         if mono.size == 0:
             return
+        samples = np.asarray(mono, dtype=np.float32).ravel()
         with self._lock:
             if self._state != MonitorState.RUNNING:
                 return
-            space = self._capacity - len(self._buf)
-            if space < mono.size:
-                drop = mono.size - space
-                for _ in range(min(drop, len(self._buf))):
-                    self._buf.popleft()
-                self.dropped_frames += drop
-            self._buf.extend(np.asarray(mono, dtype=np.float32).ravel())
-            self.fed_frames += int(mono.size)
+            self.dropped_frames += self._buf.write(samples)
+            self.fed_frames += int(samples.size)
 
     # ------------------------------------------------------------------
     # Output callback (PortAudio output thread)
@@ -219,33 +277,16 @@ class IsolatedChannelMonitor:
             if self._stop_requested.is_set():
                 outdata.fill(0)
                 return
-            got: Optional[np.ndarray] = None
+            # Mono output: column 0 of PortAudio's (frames, 1) buffer is a
+            # writable view, filled in place.
+            view = outdata[:, 0] if getattr(outdata, "ndim", 1) == 2 else outdata
             with self._lock:
-                available = len(self._buf)
-                if available >= frames:
-                    got = np.fromiter(
-                        (self._buf.popleft() for _ in range(frames)),
-                        dtype=np.float32,
-                        count=frames,
-                    )
-                elif available > 0:
-                    got = np.fromiter(
-                        (self._buf.popleft() for _ in range(available)),
-                        dtype=np.float32,
-                        count=available,
-                    )
-            if got is None or len(got) < frames:
-                with self._lock:
+                got = self._buf.read_into(view)
+                self.played_frames += got
+                if got < frames:
                     self.underruns += 1
-                    self.played_frames += 0 if got is None else len(got)
-                block = np.zeros((frames, 1), dtype=np.float32)
-                if got is not None and len(got):
-                    block[: len(got), 0] = got
-                outdata[:] = block
-                return
-            with self._lock:
-                self.played_frames += frames
-            outdata[:] = got.reshape(-1, 1)
+            if got < frames:
+                view[got:] = 0.0
         except Exception as exc:
             # Never let an exception escape into PortAudio.  Record and
             # request an orderly stop from the owning thread.

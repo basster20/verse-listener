@@ -25,7 +25,7 @@ Item {
 
     signal clicked()
 
-    implicitHeight: 24
+    implicitHeight: Math.round(24 * Design.uiScale)
     implicitWidth: pillRow.implicitWidth + root.leftPadding + root.rightPadding
     opacity: enabled ? 1 : 0.5
     activeFocusOnTab: true
@@ -45,13 +45,17 @@ Item {
         color: root.pressed ? Design.surface3
              : root.hovered ? Design.surface2
              : Design.surface1
+        scale: root.pressed ? Design.pressScale : 1
 
-        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: Design.motionFast; easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: Design.motionFast; easing.type: Easing.OutCubic } }
     }
 
     Row {
         id: pillRow
         anchors.centerIn: parent
+        scale: root.pressed ? Design.pressScale : 1
+        Behavior on scale { NumberAnimation { duration: Design.motionFast; easing.type: Easing.OutCubic } }
         spacing: 4
 
         Icon {
@@ -67,9 +71,9 @@ Item {
             text: root.label
             color: root.enabled ? Design.textPrimary : Design.textDisabled
             font.family: Design.uiFamily
-            font.pixelSize: 12
+            font.pixelSize: Design.fontLabel
             font.weight: Font.Medium
-            font.letterSpacing: -0.36
+            font.letterSpacing: -0.36 * Design.trackingScale
         }
     }
 

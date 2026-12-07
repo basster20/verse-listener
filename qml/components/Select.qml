@@ -14,7 +14,7 @@ Item {
     property var options: []
     property var value
     property string placeholder: "Select"
-    property int fieldHeight: 44
+    property int fieldHeight: Math.round(44 * Design.uiScale)
     // Compact headers show the stable abbreviation and keep the full licensed
     // edition name available on hover. Toolbar option lists can use the same
     // abbreviation without truncating every row.
@@ -24,9 +24,9 @@ Item {
     signal selected(var value)
 
     implicitHeight: fieldHeight
-    implicitWidth: 180
+    implicitWidth: Math.round(180 * Design.uiScale)
 
-    readonly property int rowHeight: 36
+    readonly property int rowHeight: Math.round(36 * Design.uiScale)
     readonly property int preferredHeight: Math.min(340, options.length * rowHeight + 12)
     // The list may be shorter than its content when the window is too small for
     // the preferred height.  The ListView keeps its own wheel/scrollbar scroll
@@ -118,9 +118,9 @@ Item {
         color: Design.textPrimary
         elide: Text.ElideRight
         font.family: Design.uiFamily
-        font.pixelSize: 12
+        font.pixelSize: Design.fontLabel
         font.weight: Font.Medium
-        font.letterSpacing: -0.36
+        font.letterSpacing: -0.36 * Design.trackingScale
     }
 
     Icon {
@@ -295,7 +295,7 @@ Item {
                 // unique ("Disabled" also appears as a status word).
                 objectName: "selectOption:" + modelData.value
                 width: list.width
-                height: 36
+                height: Math.round(36 * Design.uiScale)
 
                 Rectangle {
                     anchors.fill: parent
@@ -316,7 +316,7 @@ Item {
                     color: root.value === modelData.value ? Design.textPrimary : Design.textSecondary
                     elide: Text.ElideRight
                     font.family: Design.uiFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Design.fontLabel
                 }
 
                 MouseArea {

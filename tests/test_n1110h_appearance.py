@@ -66,6 +66,8 @@ def _find(item, name: str):
 def test_every_palette_defines_the_full_semantic_system() -> None:
     assert [theme["id"] for theme in COLOUR_THEMES] == [
         "vsl-original", "modern-slate", "neutral-zinc", "deep-ocean", "warm-sand",
+        "snow-country", "autumn-ridge", "low-tide", "fuji-morning", "yuzu-grove",
+        "indigo-hour", "cedar-smoke",
     ]
     assert [mode["id"] for mode in WORKSPACE_MODES] == ["standard", "focus", "compact"]
     for theme in COLOUR_THEMES:
@@ -137,7 +139,7 @@ def test_text_and_control_contrast_is_readable_in_every_palette() -> None:
 def test_new_install_defaults_to_vsl_original_and_standard(qapp, data_dir: Path) -> None:
     controller = _controller(data_dir)
     assert controller.appearance.colourTheme == "vsl-original"
-    assert controller.appearance.colourThemeName == "VSL Original — Enhanced"
+    assert controller.appearance.colourThemeName == "LVX Original — Enhanced"
     assert controller.appearance.workspaceMode == "standard"
     assert controller.design.bgApp == PALETTES["vsl-original"]["bgApp"]
     assert not (data_dir / "appearance.json").exists()
@@ -172,6 +174,7 @@ def test_selection_updates_live_tokens_and_persists_atomically(qapp, data_dir: P
         "schema_version": SCHEMA_VERSION,
         "colour_theme": "modern-slate",
         "workspace_mode": "focus",
+        "theme_pattern": True,
     }
     assert not list(data_dir.glob("appearance.json.tmp"))
 
@@ -263,7 +266,7 @@ def test_appearance_qml_offers_all_choices_and_switches_live(qapp, data_dir: Pat
     controller.ui.openOverlay("settings")
     QTest.qWait(300)
     assert _find(view.rootObject(), "appearancePage") is not None
-    assert len(_find_all(view.rootObject(), "colourTheme:")) == 5
+    assert len(_find_all(view.rootObject(), "colourTheme:")) == len(COLOUR_THEMES)
     assert len(_find_all(view.rootObject(), "workspaceMode:")) == 3
 
     previous_background = controller.design.bgApp
@@ -326,7 +329,7 @@ def test_focus_mode_rebalances_without_resetting_selection(qapp, data_dir: Path)
     view.deleteLater()
 
 
-def test_all_fifteen_theme_and_mode_combinations_apply_without_reloading(qapp, data_dir: Path) -> None:
+def test_every_theme_and_mode_combination_applies_without_reloading(qapp, data_dir: Path) -> None:
     controller = _controller(data_dir)
     controller.ui.setFeature("scriptures")
     controller.presentation.present(SAMPLE_VERSES[2])
@@ -358,7 +361,7 @@ def test_all_fifteen_theme_and_mode_combinations_apply_without_reloading(qapp, d
             assert controller.design.bgPanel == palette["bgPanel"]
             assert controller.design.buttonBg == palette["buttonBg"]
             assert controller.design.workspaceGutter == (4 if mode["id"] == "compact" else 6)
-            assert controller.design.panelHeaderHeight == (46 if mode["id"] == "compact" else 57)
+            assert controller.design.panelHeaderHeight == controller.design.scaled(46 if mode["id"] == "compact" else 57)
             assert controller.presentation.reference == SAMPLE_VERSES[2].reference
             transcript = _find(view.rootObject(), "panel:transcript")
             assert transcript is not None and transcript.property("width") > 0

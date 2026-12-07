@@ -12,7 +12,7 @@ TextField {
     signal submitted(string text)
     property bool submitOnEnter: false
 
-    implicitHeight: 44
+    implicitHeight: Math.round(44 * Design.uiScale)
     leftPadding: 14
     rightPadding: 14
     topPadding: 0
@@ -24,9 +24,9 @@ TextField {
     selectionColor: Design.accent
     selectedTextColor: "#ffffff"
     font.family: Design.uiFamily
-    font.pixelSize: 12
+    font.pixelSize: Design.fontLabel
     font.weight: Font.Medium
-    font.letterSpacing: -0.36
+    font.letterSpacing: -0.36 * Design.trackingScale
     selectByMouse: true
 
     // A text field owns Enter: it finishes editing and never lets the key
@@ -50,6 +50,6 @@ TextField {
         border.color: root.activeFocus ? Design.focusRing : Design.inputBorder
         color: Design.inputBg
 
-        Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        Behavior on border.color { ColorAnimation { duration: Design.motionBase; easing.type: Easing.OutCubic } }
     }
 }

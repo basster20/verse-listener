@@ -16,7 +16,7 @@ Column {
     Item {
         objectName: "sectionHeader"
         width: parent.width
-        height: 56
+        height: Math.round(56 * Design.uiScale)
 
         Text {
             anchors.left: parent.left
@@ -24,7 +24,7 @@ Column {
             text: root.title
             color: Design.textPrimary
             font.family: Design.uiFamily
-            font.pixelSize: 15
+            font.pixelSize: Design.fontHeading
             font.weight: Font.Medium
         }
 
@@ -36,7 +36,7 @@ Column {
             size: 16
             color: Design.textSecondary
             rotation: root.expanded ? 0 : -90
-            Behavior on rotation { NumberAnimation { duration: 120 } }
+            Behavior on rotation { NumberAnimation { duration: Design.motionFast } }
         }
 
         MouseArea {

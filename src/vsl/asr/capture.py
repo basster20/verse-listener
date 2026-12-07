@@ -103,8 +103,8 @@ def model_info(engine: str = "nemotron") -> dict:
 def download_for(engine: str, progress=None, cancelled=None) -> str:
     """The pinned model is a VSL resource: the app never downloads it."""
     raise RuntimeError(
-        "The speech model is missing from the VSL installation. "
-        "Reinstall VSL; model downloads are disabled."
+        "The speech model is missing from the LVX installation. "
+        "Reinstall LVX; model downloads are disabled."
     )
 
 
@@ -127,6 +127,32 @@ def device_name(index=None) -> str:
         return sd.query_devices()[index]["name"]
     except Exception:
         return ""
+
+
+_RESCAN_LOCK = threading.Lock()
+
+
+def rescan_devices() -> bool:
+    """Re-read the operating system's device list.
+
+    PortAudio enumerates devices once, when it initialises, so an interface
+    plugged in (or back in) after VSL started stays invisible until PortAudio
+    re-initialises.  Re-initialising closes every open PortAudio stream, so the
+    caller must own none: VSL calls this only for the operator's Refresh, with
+    listening, channel testing and the microphone check all idle.
+    """
+    try:
+        import sounddevice as sd
+    except Exception:  # noqa: BLE001 - no PortAudio is a reported state elsewhere
+        return False
+    with _RESCAN_LOCK:
+        try:
+            sd._terminate()
+            sd._initialize()
+        except Exception as exc:  # noqa: BLE001 - the old list stays in use
+            log.warning("audio device rescan failed: %s", exc)
+            return False
+    return True
 
 
 def input_devices() -> list[dict]:
@@ -491,7 +517,7 @@ def probe_input(device=None, seconds: float = 1.0) -> dict:
         status = "silence"
         hint = (
             "No signal reached PortAudio. Check Windows Settings → Privacy → "
-            "Microphone and Sound → Input enhancements; VSL does not change "
+            "Microphone and Sound → Input enhancements; LVX does not change "
             "those settings itself."
         )
     elif clipped > samples.size * 0.01:
@@ -520,5 +546,5 @@ def _friendly_error(exc: Exception) -> str:
     if "portaudio" in lowered or "no default" in lowered or ("device" in lowered and "found" in lowered):
         return "No microphone found. Plug one in, or pick another input in Settings → Transcription."
     if "model" in lowered:
-        return "The speech model is missing or damaged. Restore the VSL model files."
+        return "The speech model is missing or damaged. Restore the LVX model files."
     return text

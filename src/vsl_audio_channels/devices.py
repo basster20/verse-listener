@@ -338,7 +338,14 @@ class DeviceRegistry:
                 info = None
             # Trust the index only when no name was saved or it still matches;
             # never silently substitute whatever device now sits at the index.
-            if info is not None and info.available and (name is None or info.name == name):
+            # The host API must match too: Windows lists one interface under
+            # MME, DirectSound, WASAPI and WDM-KS with the same name but
+            # different channel layouts (the shared-mode ones go through the
+            # Windows audio engine, which can mix channels), so after an index
+            # shift the same name at the old index may be another path.
+            if (info is not None and info.available
+                    and (name is None or info.name == name)
+                    and (hostapi is None or info.hostapi_name == hostapi)):
                 return info
         if name is not None:
             for info in candidates:

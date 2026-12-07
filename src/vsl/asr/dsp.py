@@ -4,14 +4,17 @@ The microphone may open at its native rate (commonly 44.1 or 48 kHz) while
 Nemotron requires 16 kHz mono PCM16. Dropping samples would alias speech and
 room noise into the band the model uses. This module low-pass filters before
 interpolation, so the conversion is an anti-aliased resample rather than sample
-dropping. It is deliberately small and dependency-free (numpy only).
+dropping. It is deliberately small: numpy for the arithmetic and scipy's
+compiled IIR primitive for the catalogued biquad stages.
 """
 
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 
 import numpy as np
+from scipy.signal import lfilter
 
 TARGET_RATE = 16_000
 
@@ -29,21 +32,28 @@ class _BiquadHighPass:
         self.b2 = self.b0
         self.a1 = -2.0 * cosine / a0
         self.a2 = (1.0 - alpha) / a0
-        self.x1 = self.x2 = 0.0
-        self.y1 = self.y2 = 0.0
+        self._b = np.asarray([self.b0, self.b1, self.b2], dtype=np.float64)
+        self._a = np.asarray([1.0, self.a1, self.a2], dtype=np.float64)
+        self._state = np.zeros(2, dtype=np.float64)
 
     def process(self, samples: np.ndarray) -> np.ndarray:
         source = np.asarray(samples, dtype=np.float64)
-        output = np.empty_like(source)
-        x1, x2, y1, y2 = self.x1, self.x2, self.y1, self.y2
-        b0, b1, b2, a1, a2 = self.b0, self.b1, self.b2, self.a1, self.a2
-        for index, value in enumerate(source.tolist()):
-            result = b0 * value + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
-            output[index] = result
-            x2, x1 = x1, value
-            y2, y1 = y1, result
-        self.x1, self.x2, self.y1, self.y2 = x1, x2, y1, y2
+        if source.size == 0:
+            return source
+        # The same transfer function as the catalogued difference equation,
+        # evaluated by scipy's compiled direct-form II transposed filter.  The
+        # filter state is preserved across blocks exactly as before.
+        output, self._state = lfilter(self._b, self._a, source, zi=self._state)
         return output
+
+
+@lru_cache(maxsize=4)
+def _hann(size: int) -> np.ndarray:
+    """Read-only Hann windows for the fixed capture block sizes."""
+
+    window = np.hanning(int(size))
+    window.setflags(write=False)
+    return window
 
 
 class NoiseSuppressor:
@@ -88,10 +98,12 @@ class NoiseSuppressor:
         if samples.size == 0:
             return samples.astype("<i2", copy=False).tobytes()
 
-        source = samples.astype(np.float64) / 32768.0
+        source = samples.astype(np.float64)
+        source /= 32768.0
         filtered = self._hp2.process(self._hp1.process(source))
-        rms = float(np.sqrt(np.mean(filtered * filtered))) if filtered.size else 0.0
-        window = np.hanning(filtered.size)
+        rms = (float(np.sqrt(np.dot(filtered, filtered) / filtered.size))
+               if filtered.size else 0.0)
+        window = _hann(filtered.size)
         spectrum = np.abs(np.fft.rfft(filtered * window)) + 1e-12
         flatness = float(np.exp(np.mean(np.log(spectrum))) / np.mean(spectrum))
         self.last_flatness = flatness
@@ -125,15 +137,18 @@ class NoiseSuppressor:
             return samples.astype("<i2", copy=False).tobytes()
 
         ramp = np.linspace(self._last_gain, self._gain, filtered.size, endpoint=False)
-        shaped = filtered * ramp
+        shaped = np.multiply(filtered, ramp, out=filtered)
         self._last_gain = self._gain
         self.last_gain = self._gain
-        output = np.clip(np.rint(shaped * 32768.0), -32768, 32767)
+        shaped *= 32768.0
+        np.rint(shaped, out=shaped)
+        output = np.clip(shaped, -32768, 32767, out=shaped)
         return output.astype("<i2").tobytes()
 
 
-def _lowpass(samples: np.ndarray, cutoff_hz: float, rate: int, taps: int = 63) -> np.ndarray:
-    """Windowed-sinc FIR, applied in the source-rate domain."""
+@lru_cache(maxsize=16)
+def _lowpass_kernel(cutoff_hz: float, rate: int, taps: int) -> np.ndarray:
+    """The catalogued windowed-sinc kernel, reused for fixed stream rates."""
 
     taps = int(taps) | 1
     half = taps // 2
@@ -141,7 +156,33 @@ def _lowpass(samples: np.ndarray, cutoff_hz: float, rate: int, taps: int = 63) -
     normalized = min(0.99, max(1e-4, cutoff_hz / (rate / 2.0)))
     kernel = np.sinc(normalized * n) * np.hamming(taps)
     kernel /= kernel.sum()
+    kernel.setflags(write=False)
+    return kernel
+
+
+def _lowpass(samples: np.ndarray, cutoff_hz: float, rate: int, taps: int = 63) -> np.ndarray:
+    """Windowed-sinc FIR, applied in the source-rate domain."""
+
+    kernel = _lowpass_kernel(float(cutoff_hz), int(rate), int(taps) | 1)
     return np.convolve(samples.astype(np.float64), kernel, mode="same")
+
+
+@lru_cache(maxsize=16)
+def _resample_positions(count: int, source_size: int, source_rate: int,
+                        target_rate: int) -> np.ndarray:
+    """Interpolation positions for one fixed block geometry."""
+
+    positions = np.arange(count, dtype=np.float64) * source_rate / float(target_rate)
+    positions = np.clip(positions, 0, source_size - 1)
+    positions.setflags(write=False)
+    return positions
+
+
+@lru_cache(maxsize=16)
+def _source_index(size: int) -> np.ndarray:
+    index = np.arange(int(size), dtype=np.float64)
+    index.setflags(write=False)
+    return index
 
 
 def resample_pcm16(pcm: bytes | np.ndarray, source_rate: int,
@@ -164,12 +205,16 @@ def resample_pcm16(pcm: bytes | np.ndarray, source_rate: int,
         raise ValueError("sample rates must be positive")
 
     cutoff = 0.45 * min(source_rate, target_rate)
-    filtered = _lowpass(samples, cutoff, source_rate)
+    # ``np.convolve(mode='same')`` returns max(signal, kernel) samples.  A short
+    # final/one-sample block must still be interpolated on its own sample grid.
+    filtered = _lowpass(samples, cutoff, source_rate)[:samples.size]
     count = max(1, int(round(samples.size * target_rate / float(source_rate))))
-    positions = np.arange(count, dtype=np.float64) * source_rate / float(target_rate)
-    positions = np.clip(positions, 0, samples.size - 1)
-    converted = np.interp(positions, np.arange(samples.size), filtered)
-    return np.clip(np.rint(converted), -32768, 32767).astype("<i2").tobytes()
+    positions = _resample_positions(int(count), int(samples.size),
+                                    int(source_rate), int(target_rate))
+    converted = np.interp(positions, _source_index(int(samples.size)), filtered)
+    np.rint(converted, out=converted)
+    np.clip(converted, -32768, 32767, out=converted)
+    return converted.astype("<i2").tobytes()
 
 
 def rms_dbfs(pcm: bytes | np.ndarray) -> tuple[float, float]:

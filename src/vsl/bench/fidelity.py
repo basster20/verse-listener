@@ -32,6 +32,7 @@ from typing import Any, Callable, Iterable, Mapping
 
 from PySide6.QtCore import QPointF, QTimer
 
+from ..application.design import round_half_up
 from .util import pump
 
 REFERENCE_WIDTH = 1919
@@ -411,14 +412,25 @@ def build_specs(facts: Mapping[str, Any]) -> list[CheckSpec]:
         add(f"panel{index}.left", left, SOURCES["columns"], COLUMN_TOLERANCE)
         add(f"panel{index}.right", right, SOURCES["columns"], COLUMN_TOLERANCE)
 
+    # N-1.16: type and the controls that hold it follow Design.uiScale, which
+    # steps with the operator window. Those reference sizes are expected at
+    # the measured scale (rounded exactly as QML rounds them); spacing,
+    # padding, radius, columns and the settings sheet are not scaled and stay
+    # absolute. Facts without a scale (unit tests) evaluate at 1.0.
+    scale = _number(facts.get("ui_scale"))
+    scale = 1.0 if scale is None else scale
+
+    def scaled(value: float) -> int:
+        return round_half_up(value * scale)
+
     weights = REFERENCE_TOOL_GROUP
     add("toolbar.button_count", weights["buttons"], SOURCES["tool_buttons"])
-    add("toolbar.icon_size", weights["icon"], SOURCES["tool_icon"])
-    add("toolbar.caption_pixel_size", weights["caption"], SOURCES["tool_caption"])
-    add("toolbar.button_width", weights["width"], SOURCES["tool_box"])
+    add("toolbar.icon_size", scaled(weights["icon"]), SOURCES["tool_icon"])
+    add("toolbar.caption_pixel_size", scaled(weights["caption"]), SOURCES["tool_caption"])
+    add("toolbar.button_width", scaled(weights["width"]), SOURCES["tool_box"])
 
     card = REFERENCE_THEME_CARD
-    add("theme_card.caption_height", card["caption"], SOURCES["card_caption"])
+    add("theme_card.caption_height", scaled(card["caption"]), SOURCES["card_caption"])
     add("theme_card.radius", card["radius"], SOURCES["card_radius"], 1)
     # Layout invariant: the card is a thumbnail strip plus its caption. The
     # expectation is derived from the measured parts, so a missing part leaves
@@ -435,10 +447,10 @@ def build_specs(facts: Mapping[str, Any]) -> list[CheckSpec]:
     count = facts.get("inspector.section_count")
     if isinstance(count, int) and count > 0:
         for index in range(count):
-            add(f"inspector.section{index}.header_height", REFERENCE_SECTION_HEADER, SOURCES["section_header"])
+            add(f"inspector.section{index}.header_height", scaled(REFERENCE_SECTION_HEADER), SOURCES["section_header"])
     else:
         # No headers measured: one attributable failure instead of a silent pass.
-        add("inspector.section_headers", REFERENCE_SECTION_HEADER, SOURCES["section_header"])
+        add("inspector.section_headers", scaled(REFERENCE_SECTION_HEADER), SOURCES["section_header"])
     body = REFERENCE_SECTION_BODY
     add("inspector.body_top_padding", body["topPadding"], SOURCES["section_padding"])
     add("inspector.body_bottom_padding", body["bottomPadding"], SOURCES["section_padding"])
@@ -522,7 +534,8 @@ def run_fidelity(app, controller, operator, out_dir: Path, *, quit_app: bool = T
     pump(350)
     shot("alerts")
 
-    facts: dict[str, Any] = {}
+    facts: dict[str, Any] = {"ui_scale": float(controller.design.uiScale)}
+    manifest["ui_scale"] = facts["ui_scale"]
     for name, probe in probes.items():
         manifest[name] = probe.data
         facts.update(probe.facts)

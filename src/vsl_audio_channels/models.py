@@ -116,6 +116,11 @@ class ChannelMetrics:
     blocks_analyzed: int
     last_update: float              # wall-clock time of the last block
     available: bool = True
+    #: Zero-based index of a lower channel carrying the same waveform, or
+    #: None.  Distinct microphones never match; a match means the input path
+    #: (the Windows shared audio engine, a summed mixer bus) mixed or copied
+    #: the channels before capture, so they cannot be separated here.
+    duplicate_of: Optional[int] = None
 
     def to_dict(self) -> dict:
         return {
@@ -133,6 +138,7 @@ class ChannelMetrics:
             "blocks_analyzed": self.blocks_analyzed,
             "last_update": self.last_update,
             "available": self.available,
+            "duplicate_of": self.duplicate_of,
         }
 
 

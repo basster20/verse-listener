@@ -6,7 +6,8 @@ gate:
 * a partial transcript may invoke **direct reference recognition** as soon as it
   contains a complete, explicit verse reference (the fast path);
 * shingle/semantic/text retrieval waits for a **stable** partial or the final
-  utterance, so a growing hypothesis is not searched on every token;
+  utterance, so a growing hypothesis is not searched on every token; either
+  may present, but only a row the engine marked eligible;
 * an unchanged query is not searched again, but a new utterance with identical
   text **is** a new request;
 * later revisions supersede earlier ones inside the same utterance.
@@ -22,6 +23,7 @@ import time
 from dataclasses import dataclass
 
 from ..retrieval.reference import REFERENCE_VALID, classify_reference
+from ..retrieval.reference_list import spoken_references
 
 PARTIAL = "partial"
 FINAL = "final"
@@ -32,6 +34,45 @@ PARTIAL_STABLE_S = 0.65
 MIN_STABLE_WORDS = 5
 #: Minimum characters for any retrieval.
 MIN_QUERY_CHARS = 8
+
+
+#: Number words that a speaker very often continues ("twenty" -> "twenty two",
+#: "one hundred" -> "one hundred and nineteen").
+_OPEN_NUMBER_WORDS = frozenset({
+    "twenty", "thirty", "forty", "fourty", "fifty", "sixty", "seventy", "eighty",
+    "ninety", "hundred", "and",
+})
+_OPEN_NUMBER_DIGITS = re.compile(r"^(?:[2-9]0|1\d0)$")
+_DIGIT_WORDS = frozenset({"zero", "one", "two", "three", "four", "five", "six",
+                          "seven", "eight", "nine", *"0123456789"})
+_VERSE_WORDS = frozenset({"verse", "verses", "versus", "vs", "v", "chapter"})
+
+
+def number_may_continue(text: str) -> bool:
+    """Whether a transcript ends on a number the speaker is probably still saying.
+
+    A live partial "Lamentations chapter three verse twenty" is a complete,
+    valid reference (3:20), but the next partial is usually "... twenty two".
+    Presenting the first sent the wrong verse to the screen for a moment and
+    then flipped it (a real sermon, 2026-12-06: Lamentations 3:20 -> 3:22,
+    Joshua 21:40 -> 21:45, Genesis 37:20 -> 37:28). Such a partial waits for the
+    next word or for the speaker to pause.
+    """
+
+    words = _tokens(text)
+    if not words:
+        return False
+    last = words[-1].casefold()
+    if last in _OPEN_NUMBER_WORDS or _OPEN_NUMBER_DIGITS.match(last):
+        return True
+    # "Psalm one one" is usually "Psalm one one nine" (119) being read out
+    # digit by digit; the same sermon sent Psalms 1:1 here. Without a verse
+    # word the two digits wait for the next word or the pause.
+    folded = [word.casefold() for word in words]
+    if (len(folded) >= 3 and folded[-1] in _DIGIT_WORDS and folded[-2] in _DIGIT_WORDS
+            and not _VERSE_WORDS.intersection(folded)):
+        return True
+    return False
 
 
 def _norm(text: str) -> str:
@@ -208,6 +249,10 @@ class RetrievalTriggerPolicy:
         """Return ``(valid, has_explicit_verse)`` for the whole transcript."""
 
         attempt = classify_reference(text, "kjv", "en")
+        if spoken_references(text, "kjv", "en", attempt):
+            # A list ("Genesis 8:1, Genesis 9:8 to 17") or a "from verse"
+            # form: complete references the single reading does not see.
+            return True, True
         if attempt.status != REFERENCE_VALID or attempt.reference is None:
             return False, False
         return True, attempt.reference.verse is not None
@@ -271,6 +316,11 @@ class RetrievalTriggerPolicy:
             return _NO_RUN
 
         valid, explicit_verse = self._reference(text)
+        if valid and explicit_verse and number_may_continue(text):
+            # "verse twenty" is probably "verse twenty two" a moment later.
+            # The stability timer presents it if the speaker really stops.
+            return RetrievalDecision(False, "reference", text,
+                                     "verse number may continue")
         if valid and explicit_verse:
             self._direct_reference = True
             if _norm(text) == _norm(self._last_query) and self._last_path == "reference":
@@ -317,15 +367,24 @@ class RetrievalTriggerPolicy:
         if _norm(text) == _norm(self._last_query) and self._last_path:
             self._suppressed += 1
             return RetrievalDecision(False, reason="unchanged query searched recently")
-        if len(text.split()) < self.min_words:
+        valid, explicit_verse = self._reference(text)
+        if len(text.split()) < self.min_words and not (valid and explicit_verse):
+            # A short complete reference ("John three twenty") held back above
+            # still goes live once the speaker pauses on it.
             return RetrievalDecision(
                 False, "auto", text,
                 f"partial below {self.min_words} words",
             )
+        # A stable partial may present, but only a row the engine marked
+        # eligible: an exact reference with a verse, or a semantic/quotation
+        # match at or above the operator's threshold that clearly leads the
+        # next verse. Everything else stays a candidate. The speaker has
+        # already paused here; waiting for the final added only the
+        # end-of-utterance delay.
         return RetrievalDecision(
             True, "auto", text,
             "stable partial transcript",
-            allow_presentation=False, stable=True,
+            allow_presentation=True, stable=True,
         )
 
     def record(self, decision: RetrievalDecision, event=None) -> None:

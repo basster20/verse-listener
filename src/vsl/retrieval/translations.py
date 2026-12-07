@@ -3,9 +3,9 @@
 Only translations with a verified public-domain / redistribution basis are
 listed as installable here. Copyrighted editions are reported with their real
 rights status and are never fetched, scraped or downloaded by this module. The
-five English editions recovered in N-1.14.2 are packaged for prototype
-validation with their source and edition recorded; clearance is tracked
-separately and they are not part of a public release.
+five English editions recovered in N-1.14.2 are packaged under the publisher
+authorization recorded in docs/V1_0_1_PUBLICATION_AUTHORIZATION.md, with their
+source and edition recorded; their copyright lines are retained.
 
 An operator-supplied file is validated against the same canonical 66-book,
 1,189-chapter identity the retrieval corpus uses. Missing verses are reported,
@@ -37,7 +37,7 @@ CATALOG: tuple[dict, ...] = (
     {
         "id": "kjv", "name": "King James Version", "abbreviation": "KJV",
         "language": "English", "licence": "Public domain", "status": "installed",
-        "bundled": True, "source": "Bundled with VSL",
+        "bundled": True, "source": "Bundled with LVX",
         "attribution": "King James Version, public domain.",
         "copyright": "Public domain", "coverage": "full",
         "rights_status": "public-domain",
@@ -281,7 +281,21 @@ VARIANTS: dict[str, str] = {
     "yorooba": "yoruba",
     "youruba": "yoruba",
     "yoroba": "yoruba",
+    # Nigerian-English "Yoruba" as Nemotron writes it.  These two are ordinary
+    # words, so they are also listed in COMMAND_ONLY_VARIANTS below.
+    "yoga": "yoruba",
+    "yoga bible": "yoruba",
+    "yoga version": "yoruba",
+    "yuga": "yoruba",
+    "yuga bible": "yoruba",
+    "yuga version": "yoruba",
 }
+
+#: Variants that are also everyday words ("we are doing yoga tomorrow").  On
+#: their own they never select an edition: they need an explicit selection
+#: verb ("give me", "switch to", "use", "display in", …) or an explicit edition
+#: word ("Yoga Bible").  See ``vsl.asr.translation_commands``.
+COMMAND_ONLY_VARIANTS = frozenset({"yoga", "yuga"})
 
 #: Fuzzy matching is a last resort: whole-phrase similarity, a minimum length,
 #: and a required margin over the runner-up edition. A close second edition is

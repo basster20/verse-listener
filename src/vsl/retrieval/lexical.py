@@ -7,18 +7,20 @@ ranking is case-insensitive.
 
 Scoring is Okapi BM25 with ``k1 = 1.2`` and ``b = 0.75``. ``mode="fuzzy"``
 ranks by BM25; ``mode="exact"`` requires the normalised query as a contiguous
-phrase. The index is built lazily on the first text query and kept for the
-process.
+phrase. The index is built lazily on the first text query and kept in the bounded
+LRU working set shared with the corpus and shingle caches.
 """
 
 from __future__ import annotations
 
 import math
 import threading
-from collections import Counter
+from array import array
+from collections import Counter, OrderedDict
 
 import numpy as np
 
+from .cache import cached, remember
 from .corpus import Corpus, corpus
 from .shingle import normalise
 
@@ -38,7 +40,15 @@ class LexicalIndex:
     def __init__(self, store: Corpus) -> None:
         self.translation = store.translation
         self.rows = len(store.records)
-        postings: dict[str, list[tuple[int, int]]] = {}
+        # Postings are stored as one compressed-sparse-row block rather than a
+        # dict of per-word arrays built from (row, count) tuples.  The tuple
+        # build allocated ~600k small Python objects per edition; the allocator
+        # kept those pages after the build (~45 MB RSS per edition).  The
+        # compact ``array`` buffers below hold machine ints, not objects.
+        vocab: dict[str, int] = {}
+        term_ids = array("i")
+        owners = array("i")
+        counts = array("H")
         lengths = np.zeros(self.rows, dtype=np.int32)
         phrases: list[str] = []
         for row, record in enumerate(store.records):
@@ -46,19 +56,41 @@ class LexicalIndex:
             lengths[row] = len(words)
             phrases.append(" ".join(words))
             for word, count in Counter(words).items():
-                postings.setdefault(word, []).append((row, count))
+                term_ids.append(vocab.setdefault(word, len(vocab)))
+                owners.append(row)
+                counts.append(min(count, 65535))
         self.lengths = lengths
         self.average = float(lengths.mean()) if self.rows else 0.0
         self.phrases = phrases
-        self.terms: dict[str, tuple[np.ndarray, np.ndarray, float]] = {}
-        for word, entries in postings.items():
-            owners = np.fromiter((row for row, _ in entries), dtype=np.int32,
-                                 count=len(entries))
-            counts = np.fromiter((count for _, count in entries), dtype=np.float32,
-                                 count=len(entries))
-            df = float(owners.size)
-            idf = math.log(1.0 + (self.rows - df + 0.5) / (df + 0.5))
-            self.terms[word] = (owners, counts, idf)
+        self.vocab = vocab
+        ids = np.frombuffer(term_ids, dtype=np.int32)
+        # A stable sort keeps rows ascending inside each term, which is the
+        # order the per-word arrays had and lets ``matched`` binary-search.
+        order = np.argsort(ids, kind="stable")
+        self._owners = np.frombuffer(owners, dtype=np.int32)[order].copy()
+        self._counts = np.frombuffer(counts, dtype=np.uint16)[order].astype(np.float32)
+        df = np.bincount(ids, minlength=len(vocab))
+        self._indptr = np.zeros(len(vocab) + 1, dtype=np.int64)
+        np.cumsum(df, out=self._indptr[1:])
+        # Same float64 expression per term as before; read back as a Python
+        # float so float32 scoring promotes exactly as it did.
+        self._idf = [math.log(1.0 + (self.rows - float(value) + 0.5) / (float(value) + 0.5))
+                     for value in df.tolist()]
+
+    def _postings(self, word: str) -> tuple[np.ndarray, np.ndarray, float] | None:
+        tid = self.vocab.get(word)
+        if tid is None:
+            return None
+        start, end = int(self._indptr[tid]), int(self._indptr[tid + 1])
+        return self._owners[start:end], self._counts[start:end], self._idf[tid]
+
+    def _contains(self, word: str, row: int) -> bool:
+        entry = self._postings(word)
+        if entry is None:
+            return False
+        owners = entry[0]
+        position = int(np.searchsorted(owners, row))
+        return position < owners.size and int(owners[position]) == row
 
     # ------------------------------------------------------------------ search
 
@@ -78,7 +110,7 @@ class LexicalIndex:
             if word in seen:
                 continue
             seen[word] = None
-            entry = self.terms.get(word)
+            entry = self._postings(word)
             if entry is None:
                 continue
             owners, counts, idf = entry
@@ -99,8 +131,7 @@ class LexicalIndex:
                 "row": int(row),
                 "score": round(value, 4),
                 "confidence": round(min(1.0, value / (value + CONFIDENCE_SCALE)), 4),
-                "matched": sum(1 for word in seen if word in self.terms
-                               and row in self.terms[word][0]),
+                "matched": sum(1 for word in seen if self._contains(word, int(row))),
                 "relative": round(value / best, 4),
             })
         return rows
@@ -109,7 +140,7 @@ class LexicalIndex:
         return {
             "translation": self.translation,
             "verses": self.rows,
-            "terms": len(self.terms),
+            "terms": len(self.vocab),
             "average_tokens": round(self.average, 2),
             "k1": K1,
             "b": B,
@@ -118,19 +149,17 @@ class LexicalIndex:
 
 
 _lock = threading.Lock()
-_indexes: dict[str, LexicalIndex] = {}
+_indexes: OrderedDict[str, LexicalIndex] = OrderedDict()
 
 
 def index_for(translation: str = "kjv") -> LexicalIndex:
     key = (translation or "kjv").lower()
-    hit = _indexes.get(key)
-    if hit is not None:
-        return hit
     with _lock:
-        if key in _indexes:
-            return _indexes[key]
+        hit = cached(_indexes, key)
+        if hit is not None:
+            return hit
         built = LexicalIndex(corpus(key))
-        _indexes[key] = built
+        remember(_indexes, key, built)
         return built
 
 

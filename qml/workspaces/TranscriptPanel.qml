@@ -21,6 +21,15 @@ PanelFrame {
     // element; below this width the one microphone selector needs the room.
     readonly property bool showMicCheck: width >= 250
 
+    // Empty only while there is genuinely no text; an engine failure keeps
+    // its own painted message below, so the empty state stays out of the way.
+    empty: root.asr.available && root.asr.transcript === ""
+           && root.asr.partialTranscript === ""
+    emptyIcon: "mic"
+    emptyTitle: root.asr.listening ? "Listening…" : "Ready to listen"
+    emptyHint: root.asr.listening ? "Speech appears here as it is recognised."
+                                  : "Press Listen to transcribe the sermon."
+
     // VSL placement: the compact meter sits immediately right of the
     // "Live transcript" title, before the header controls, with the VSL
     // 8 px gap. It reads the one measured level the capture stream publishes;
@@ -108,8 +117,8 @@ PanelFrame {
                             // the deep transcript surface.
                             color: Design.transcriptHistory
                             font.family: Design.uiFamily
-                            font.pixelSize: 12
-                            font.letterSpacing: -0.36
+                            font.pixelSize: Design.fontLabel
+                            font.letterSpacing: -0.36 * Design.trackingScale
                             lineHeight: 1.6
                             wrapMode: Text.WordWrap
                         }
@@ -122,9 +131,9 @@ PanelFrame {
                         text: root.asr.partialTranscript
                         color: Design.transcriptActive
                         font.family: Design.uiFamily
-                        font.pixelSize: 12
+                        font.pixelSize: Design.fontLabel
                         font.weight: Font.Medium
-                        font.letterSpacing: -0.36
+                        font.letterSpacing: -0.36 * Design.trackingScale
                         lineHeight: 1.6
                         wrapMode: Text.WordWrap
                     }
@@ -134,10 +143,10 @@ PanelFrame {
                         visible: root.asr.transcript === ""
                         // Reference A keeps the idle transcript body blank.
                         // Only a real engine failure is painted here.
-                        text: root.asr.available ? "" : "Speech engine unavailable. Reinstall VSL or restore its model files."
+                        text: root.asr.available ? "" : "Speech engine unavailable. Reinstall LVX or restore its model files."
                         color: Design.transcriptHistory
                         font.family: Design.uiFamily
-                        font.pixelSize: 12
+                        font.pixelSize: Design.fontLabel
                         lineHeight: 1.6
                         wrapMode: Text.WordWrap
                     }
@@ -160,7 +169,7 @@ PanelFrame {
                     color: root.asr.speechActive ? Design.success
                                                  : Design.textDisabled
                     font.family: Design.uiFamily
-                    font.pixelSize: 10
+                    font.pixelSize: Design.fontCaption
                 }
 
                 Text {
@@ -172,7 +181,7 @@ PanelFrame {
                           ? root.asr.micCheck.hint : ""
                     color: "#e0a37d"
                     font.family: Design.uiFamily
-                    font.pixelSize: 10
+                    font.pixelSize: Design.fontCaption
                     wrapMode: Text.WordWrap
                 }
 
@@ -182,7 +191,7 @@ PanelFrame {
                     text: root.asr.error
                     color: "#e0837d"
                     font.family: Design.uiFamily
-                    font.pixelSize: 10
+                    font.pixelSize: Design.fontCaption
                     wrapMode: Text.WordWrap
                 }
 
@@ -194,7 +203,7 @@ PanelFrame {
                     color: Design.textTertiary
                     elide: Text.ElideRight
                     font.family: Design.uiFamily
-                    font.pixelSize: 10
+                    font.pixelSize: Design.fontCaption
                 }
 
             }
@@ -213,9 +222,10 @@ PanelFrame {
             spacing: 6
 
             AppButton {
+                id: listenButton
                 objectName: "asrStartStop"
                 compact: true
-                height: 34
+                height: Math.round(34 * Design.uiScale)
                 anchors.verticalCenter: parent.verticalCenter
                 label: root.asr.listening ? "Stop" : "Listen"
                 icon: root.asr.listening ? "stop" : "circle-play"
@@ -228,11 +238,12 @@ PanelFrame {
             Select {
                 id: micSelect
                 objectName: "asrMicrophone"
-                height: 34
-                fieldHeight: 34
+                height: Math.round(34 * Design.uiScale)
+                fieldHeight: Math.round(34 * Design.uiScale)
                 anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - parent.spacing - 34
-                       - (root.showMicCheck ? 34 : 0) - 6
+                // Whatever the Listen button and the mic check leave.
+                width: Math.max(0, parent.width - listenButton.width - parent.spacing
+                                   - (root.showMicCheck ? micCheckBox.width + parent.spacing : 0))
                 options: root.asr.microphoneOptions
                 value: root.asr.microphoneIndex
                 placeholder: root.asr.microphoneIndex < 0 ? "System default"
@@ -245,8 +256,9 @@ PanelFrame {
             }
 
             Item {
-                width: 28
-                height: 28
+                id: micCheckBox
+                width: Math.round(28 * Design.uiScale)
+                height: Math.round(28 * Design.uiScale)
                 visible: root.showMicCheck
                 anchors.verticalCenter: parent.verticalCenter
 
@@ -256,6 +268,9 @@ PanelFrame {
                     color: micArea.containsMouse ? Design.buttonHover : Design.buttonBg
                     border.width: 1
                     border.color: Design.buttonBorder
+                    scale: micArea.pressed ? Design.pressScale : 1
+                    Behavior on color { ColorAnimation { duration: Design.motionFast; easing.type: Easing.OutCubic } }
+                    Behavior on scale { NumberAnimation { duration: Design.motionFast; easing.type: Easing.OutCubic } }
                 }
 
                 Icon {

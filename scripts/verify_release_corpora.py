@@ -1,10 +1,10 @@
-"""Verify the Bible corpora inside a packaged VSL build.
+"""Verify the Bible corpora inside a packaged LVX build.
 
 Runs the application's own corpus loader against the packaged
 ``assets/bible`` directory (no source assets), so the check reflects what the
 frozen build will read.
 
-    .venv/Scripts/python.exe scripts/verify_release_corpora.py dist/VSL/_internal
+    .venv/Scripts/python.exe scripts/verify_release_corpora.py dist/LVX/_internal
 """
 
 from __future__ import annotations

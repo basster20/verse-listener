@@ -23,8 +23,13 @@ from PySide6.QtCore import Property, QObject, QTimer, Qt, Signal, Slot
 from vsl_audio_channels import AudioChannelService, ChannelRouterConfig
 
 from . import capture, nemo_asr, navigation_commands, reference_context, trace, translation_commands, voice_commands
+from ..retrieval.reference_list import (
+    SPLIT_GAP_SECONDS,
+    dangling_chapter,
+    spoken_references,
+)
 from .adapter import TranscriptAdapter
-from .channel_capture import ChannelCapture, channel_router_config
+from .channel_capture import ChannelCapture, channel_router_config, hostapi_label, input_path
 from .coordinator import StreamingRetrievalCoordinator
 from .policy import RetrievalTriggerPolicy, StablePrefixTracker
 
@@ -55,6 +60,7 @@ class AsrService(QObject):
     _vadSignal = Signal(dict)
     _stoppedSignal = Signal(object)
     _micSignal = Signal(object)
+    _channelSwitchSignal = Signal(object)
     channelMetricsChanged = Signal()
 
     def __init__(self, coordinator: StreamingRetrievalCoordinator | None = None,
@@ -84,6 +90,8 @@ class AsrService(QObject):
         self._last_speech_onset_ns = 0
         self._last_navigation_key = ""
         self._last_custom_key = ""
+        #: The chapter number the last final ended on, waiting for "verse N".
+        self._split_chapter: dict | None = None
         self._custom_command_error = ""
         self._origin = "unknown"
         self._adapter = TranscriptAdapter()
@@ -102,6 +110,8 @@ class AsrService(QObject):
         self._mic_sensitivity = 50
         self._noise_suppression = False
         self._voice_commands_enabled = True
+        # "cpu" or "nvidia": which speech runtime the next server starts with.
+        self._speech_acceleration = nemo_asr.ACCELERATION_CPU
         self._custom_commands: list[dict] = []
         self._devices: list[dict] = []
         self._device_hostapi = ""
@@ -115,6 +125,16 @@ class AsrService(QObject):
         self._channel_test_service = None
         self._channel_test_error = ""
         self._channel_metrics: list[dict] = []
+        self._channel_duplicate_warning = ""
+        # Live production-channel switching: one switch at a time, run off the
+        # GUI thread on the capture source that was live when it was asked for.
+        self._channel_switch_target = 0
+        self._channel_switch_source = None
+        self._input_channel_notice = ""
+        # The Audio page reports whether the meters are on screen; production
+        # meters are polled only then (channel testing always polls).
+        self._meters_watched = False
+        self._mic_check_busy = False
         self._capture_source = None
         self._finals: list[dict] = []
         self._pending = None
@@ -136,6 +156,12 @@ class AsrService(QObject):
         self._shutting_down = False
         self._refresh_devices()
         self._load_device_preference()
+        nemo_asr.set_acceleration(self._speech_acceleration)
+        # Look for an NVIDIA GPU off the GUI thread; Settings and the startup
+        # check read the cached answer. Without an NVIDIA driver this is only a
+        # file lookup.
+        threading.Thread(target=nemo_asr.detect_nvidia_gpu,
+                         name="lvx-nvidia-detect", daemon=True).start()
 
         self._stability = QTimer(self)
         self._stability.setSingleShot(True)
@@ -146,6 +172,8 @@ class AsrService(QObject):
         self._vadSignal.connect(self._apply_vad, Qt.ConnectionType.QueuedConnection)
         self._stoppedSignal.connect(self._on_stopped, Qt.ConnectionType.QueuedConnection)
         self._micSignal.connect(self._on_mic_check, Qt.ConnectionType.QueuedConnection)
+        self._channelSwitchSignal.connect(self._on_channel_switched,
+                                          Qt.ConnectionType.QueuedConnection)
         self._channel_timer = QTimer(self)
         self._channel_timer.setInterval(100)
         self._channel_timer.timeout.connect(self._poll_channel_metrics)
@@ -157,7 +185,9 @@ class AsrService(QObject):
         """The ported runtime and the pinned model are both installed."""
 
         try:
-            return (os.path.isfile(nemo_asr.binary_path())
+            # The CPU runtime is required on every machine (it is also the
+            # GPU fallback), so it is what "available" means.
+            return (os.path.isfile(nemo_asr.cpu_binary_path())
                     and nemo_asr.model_ready())
         except OSError:
             return False
@@ -241,7 +271,10 @@ class AsrService(QObject):
     @Property(list, notify=devicesChanged)
     def microphoneOptions(self) -> list[dict]:
         options = [{"value": -1, "label": "Default"}]
-        options.extend({"value": row["index"], "label": row["name"]}
+        # Windows lists one interface once per host API under the same name;
+        # only the host API and channel count tell the entries apart, and they
+        # decide whether the channels are the driver's or the shared mixer's.
+        options.extend({"value": row["index"], "label": self._device_label(row)}
                        for row in self._devices)
         if (self._device_missing and self._saved_device_name
                 and not any(row["index"] == self._device for row in self._devices)):
@@ -297,9 +330,31 @@ class AsrService(QObject):
             detail = f"1 input channel{(' · ' + host) if host else ''}"
         else:
             detail = f"{channels} input channels{(' · ' + host) if host else ''}"
+        path = input_path(host)
+        if path == "shared":
+            detail += " (Windows shared mixer)"
+        elif path == "direct":
+            detail += " (direct)"
         if self._input_channel > channels:
             detail += f" · saved Channel {self._input_channel} unavailable"
         return detail
+
+    @Property(str, notify=devicesChanged)
+    def inputPathNote(self) -> str:
+        """Where the selected entry's channels come from, for multichannel inputs."""
+
+        info = self._current_device()
+        if info is None or int(info.get("channels") or 0) < 2:
+            return ""
+        path = input_path(str(info.get("hostapi") or ""))
+        if path == "shared":
+            return ("This entry goes through the Windows shared audio engine, which can "
+                    "copy or mix channels before LVX receives them. If the channel meters "
+                    "show identical channels, try the same interface's WDM-KS entry and "
+                    "check that its meters move.")
+        if path == "direct":
+            return "This entry delivers the driver's channels without the Windows mixer."
+        return ""
 
     @Property(list, notify=devicesChanged)
     def inputChannelOptions(self) -> list[dict]:
@@ -336,6 +391,31 @@ class AsrService(QObject):
     @Property(list, notify=channelMetricsChanged)
     def channelMetrics(self) -> list[dict]:
         return list(self._channel_metrics)
+
+    @Property(bool, notify=changed)
+    def channelMetersActive(self) -> bool:
+        """Per-channel meters exist: a channel test, or production capture."""
+
+        return self.channelTestActive or self._production_capture_open()
+
+    @Property(str, notify=channelMetricsChanged)
+    def channelDuplicateWarning(self) -> str:
+        return self._channel_duplicate_warning
+
+    @Property(bool, notify=changed)
+    def inputChannelSwitching(self) -> bool:
+        return bool(self._channel_switch_target)
+
+    @Property(bool, notify=changed)
+    def inputChannelEditable(self) -> bool:
+        """The channel selector accepts a choice now (idle, testing or live)."""
+
+        return not (self._device_missing or self._channel_switch_target
+                    or self._phase == "stopping" or self._shutting_down)
+
+    @Property(str, notify=changed)
+    def inputChannelNotice(self) -> str:
+        return self._input_channel_notice
 
     @Property(int, notify=changed)
     def micSensitivity(self) -> int:
@@ -393,7 +473,67 @@ class AsrService(QObject):
     def runtimeSummary(self) -> str:
         state = self.runtimeStatus
         model = "model ready" if state.get("modelBytesOk") else "model unavailable"
-        return f"On-device English speech · {model} · CPU"
+        device = "NVIDIA GPU" if nemo_asr.gpu_running() else "CPU"
+        return f"On-device English speech · {model} · {device}"
+
+    # ------------------------------------------------- NVIDIA acceleration
+
+    @Property(str, notify=changed)
+    def speechAcceleration(self) -> str:
+        return self._speech_acceleration
+
+    @Property(dict, notify=changed)
+    def accelerationStatus(self) -> dict:
+        return nemo_asr.acceleration_status()
+
+    @Property(str, notify=changed)
+    def accelerationDescription(self) -> str:
+        """One plain sentence for Settings about the speech device."""
+
+        status = nemo_asr.acceleration_status()
+        name = status["gpuName"] or "NVIDIA GPU"
+        if not status["gpuFound"]:
+            return ("Speech runs on the CPU. NVIDIA GPU acceleration needs an NVIDIA "
+                    "graphics card; none was found on this computer.")
+        if not status["runtimeInstalled"]:
+            size = round(status["runtimeBytes"] / 1_048_576)
+            return (f"{name} found. To use it, install the NVIDIA speech runtime "
+                    f"({status['runtimeAsset']}, about {size} MB) in "
+                    f"{status['runtimeFolder']}.")
+        if status["fallbackReason"]:
+            return f"{status['fallbackReason']}. Speech is using the CPU."
+        if self._speech_acceleration != nemo_asr.ACCELERATION_NVIDIA:
+            return (f"{name} available. NVIDIA GPU frees the CPU for the rest of the "
+                    "service; it applies the next time LVX starts.")
+        if status["usingGpu"]:
+            return f"Speech is running on the {name}."
+        return (f"Speech will run on the {name} the next time LVX starts. If the GPU "
+                "fails, LVX switches back to the CPU on its own.")
+
+    @Slot(str, result=bool)
+    def setSpeechAcceleration(self, mode: str) -> bool:
+        """Choose CPU or NVIDIA GPU speech. Takes effect at the next start.
+
+        The running server is never restarted from here: a restart in the
+        middle of a service would drop speech. The choice is saved and applied
+        when LVX next starts its speech server.
+        """
+
+        value = str(mode or "").lower()
+        if value not in nemo_asr.ACCELERATIONS:
+            return False
+        if value == nemo_asr.ACCELERATION_NVIDIA:
+            status = nemo_asr.acceleration_status()
+            if not (status["gpuFound"] and status["runtimeInstalled"]):
+                return False
+        if value != self._speech_acceleration:
+            self._speech_acceleration = value
+            # Only a server start reads this; a running server keeps the
+            # runtime it was started with.
+            nemo_asr.set_acceleration(value)
+            self._save_device_preference()
+            self.changed.emit()
+        return True
 
     @Property(dict, notify=changed)
     def micCheck(self) -> dict:
@@ -415,6 +555,7 @@ class AsrService(QObject):
             return False
         if self._device_missing:
             # A reconnect may have restored the saved interface since launch.
+            self._rescan_if_idle()
             self._refresh_devices()
             row = self._find_saved_device(self._device)
             if row is not None:
@@ -530,7 +671,9 @@ class AsrService(QObject):
         self._speech_active = False
         self._last_speech_onset_ns = 0
         self._vad_summary = {}
+        self._input_channel_notice = ""
         self._emit_all()
+        self._sync_channel_meters()
         return True
 
     @Slot(result=bool)
@@ -584,22 +727,126 @@ class AsrService(QObject):
 
     @Slot(int, result=bool)
     def selectInputChannel(self, number: int) -> bool:
-        """Select a one-based production channel (index = number - 1)."""
+        """Select a one-based production channel (index = number - 1).
 
-        if self._production_stream_active() or self.channelTestActive:
-            return False
-        if self._device_missing:
+        Idle, it is a saved preference.  During channel testing it also moves
+        the tested channel.  While listening it switches the live capture
+        between two blocks (see :meth:`_switch_live_channel`); there is never
+        a fallback to another channel.
+        """
+
+        if self._device_missing or self._shutting_down:
             return False
         count = self.inputChannelCount
         value = int(number)
         if count < 1 or value < 1 or value > count:
             return False
+        if self._production_stream_active():
+            return self._switch_live_channel(value)
+        test = self._channel_test_service
+        if test is not None:
+            try:
+                test.start_channel_test(value - 1)
+            except Exception as exc:  # noqa: BLE001 - reported in the Audio page
+                self._channel_test_error = f"{exc.__class__.__name__}: {exc}"
+                self.changed.emit()
+                return False
         if value != self._input_channel:
             self._input_channel = value
             self._save_device_preference()
+        self._input_channel_notice = ""
         self.devicesChanged.emit()
         self.changed.emit()
+        if test is not None:
+            self._poll_channel_metrics()
         return True
+
+    def _switch_live_channel(self, value: int) -> bool:
+        """Move production capture to one-based channel ``value``.
+
+        The module switches between two captured blocks and the adapter drops
+        any partial block of the old channel, so every block after the switch
+        reaches Nemotron from the new channel only.  The switch blocks for up
+        to one capture block, so it runs on a worker thread; the result comes
+        back to the GUI thread through a queued signal.
+        """
+
+        source = self._capture_source
+        if self._phase == "stopping" or source is None:
+            return False
+        if self._channel_switch_target:
+            self._input_channel_notice = (
+                f"Still switching to Channel {self._channel_switch_target}…")
+            self.changed.emit()
+            return False
+        if (not hasattr(source, "select_channel")
+                or getattr(source, "session", None) is None):
+            self._input_channel_notice = ("The channel can be changed once the input "
+                                          "has opened. Try again in a moment.")
+            self.changed.emit()
+            return False
+        if value == self._input_channel:
+            return True
+        previous = int(self._input_channel)
+        self._channel_switch_target = value
+        self._channel_switch_source = source
+        self._input_channel_notice = f"Switching to Channel {value}…"
+        self.changed.emit()
+
+        def work() -> None:
+            started = time.perf_counter()
+            try:
+                result = {"ok": True, **source.select_channel(value - 1)}
+            except Exception as exc:  # noqa: BLE001 - reported to the operator
+                result = {"ok": False, "error": f"{exc.__class__.__name__}: {exc}"}
+            result.update(number=value, previous=previous, source=source,
+                          elapsedMs=round((time.perf_counter() - started) * 1000.0, 3))
+            self._channelSwitchSignal.emit(result)
+
+        threading.Thread(target=work, name="vsl-channel-switch", daemon=True).start()
+        return True
+
+    @Slot(object)
+    def _on_channel_switched(self, result: dict) -> None:
+        source = result.get("source")
+        number = int(result.get("number") or 0)
+        previous = int(result.get("previous") or 0)
+        mine = source is not None and source is self._channel_switch_source
+        if mine:
+            self._channel_switch_target = 0
+            self._channel_switch_source = None
+        live = source is not None and source is self._capture_source
+        if result.get("ok"):
+            # The module routed the new channel: the operator's choice stands
+            # and is saved, even if listening stopped a moment later.
+            self._input_channel = number
+            self._save_device_preference()
+            if mine:
+                self._input_channel_notice = ""
+            self._diag(
+                "input_channel_switched", listenSequence=self._listen_sequence,
+                channel=number, previousChannel=previous,
+                generation=int(result.get("generation") or 0),
+                flushedPackets=int(result.get("flushed_packets") or 0),
+                elapsedMs=result.get("elapsedMs"), live=live, mode="live",
+            )
+        else:
+            error = str(result.get("error") or "the input did not respond")
+            if mine and live:
+                self._input_channel_notice = (
+                    f"Channel {number} could not be selected ({error}). "
+                    f"Still listening to Channel {previous}.")
+            elif mine:
+                self._input_channel_notice = ""
+            self._diag(
+                "input_channel_switch_failed", listenSequence=self._listen_sequence,
+                channel=number, previousChannel=previous, reason=error,
+                elapsedMs=result.get("elapsedMs"), live=live, mode="live",
+            )
+        self.devicesChanged.emit()
+        self.changed.emit()
+        if live:
+            self._poll_channel_metrics()
 
     @Slot(int, result=bool)
     def setMicSensitivity(self, value: int) -> bool:
@@ -684,6 +931,9 @@ class AsrService(QObject):
 
         self._mic_sensitivity = max(0, min(100, sensitivity))
         self._voice_commands_enabled = payload.get("voice_commands_enabled", True) is not False
+        acceleration = str(payload.get("speech_acceleration") or "").lower()
+        if acceleration in nemo_asr.ACCELERATIONS:
+            self._speech_acceleration = acceleration
         self._custom_commands = voice_commands.prepare_commands(
             payload.get("custom_commands", [])
         )
@@ -717,6 +967,7 @@ class AsrService(QObject):
                 "microphone_sensitivity": self._mic_sensitivity,
                 "noise_suppression": self._noise_suppression,
                 "voice_commands_enabled": self._voice_commands_enabled,
+                "speech_acceleration": self._speech_acceleration,
                 "custom_commands": [
                     {"id": row["id"], "phrase": row["phrase"],
                      "action": row["action"], "translation": row["translation"],
@@ -758,6 +1009,7 @@ class AsrService(QObject):
         self._voice_commands_enabled = value
         self._last_navigation_key = ""
         self._last_custom_key = ""
+        self._split_chapter = None
         self._save_device_preference()
         self.changed.emit()
 
@@ -885,6 +1137,7 @@ class AsrService(QObject):
 
     @Slot()
     def refreshDevices(self) -> None:
+        self._rescan_if_idle()
         self._refresh_devices()
         if self._device_missing:
             row = self._find_saved_device(self._device)
@@ -932,8 +1185,14 @@ class AsrService(QObject):
             service = (factory(cfg) if factory is not None
                        else AudioChannelService(cfg))
             service.open()
-            service.start_channel_test(max(0, min(self._input_channel - 1,
-                                                   service.channel_count - 1)))
+            opened = int(service.channel_count)
+            if self._input_channel > opened:
+                # The opened stream exposes fewer channels than the listing
+                # promised; never test some other channel in its place.
+                raise ValueError(
+                    f"Channel {self._input_channel} is unavailable; the input "
+                    f"opened with {opened} channel(s)")
+            service.start_channel_test(self._input_channel - 1)
         except Exception as exc:  # noqa: BLE001 - reported in the Audio page
             try:
                 service.close()
@@ -944,8 +1203,7 @@ class AsrService(QObject):
             return False
         self._channel_test_service = service
         self._channel_test_error = ""
-        self._poll_channel_metrics()
-        self._channel_timer.start()
+        self._sync_channel_meters()
         self.devicesChanged.emit()
         self.changed.emit()
         return True
@@ -958,7 +1216,6 @@ class AsrService(QObject):
         return True
 
     def _stop_channel_test(self) -> None:
-        self._channel_timer.stop()
         service, self._channel_test_service = self._channel_test_service, None
         if service is not None:
             try:
@@ -969,27 +1226,71 @@ class AsrService(QObject):
                 service.close()
             except Exception:  # noqa: BLE001 - teardown continues
                 pass
-        self._channel_metrics = []
         self._channel_test_error = ""
-        self.channelMetricsChanged.emit()
+        self._sync_channel_meters()
         self.devicesChanged.emit()
         self.changed.emit()
+
+    @Slot(bool)
+    def setChannelMetersWatched(self, watched: bool) -> None:
+        """The Audio page shows (True) or hides (False) the channel meters."""
+
+        value = bool(watched)
+        if value != self._meters_watched:
+            self._meters_watched = value
+            self._sync_channel_meters()
+
+    def _production_capture_open(self) -> bool:
+        return (self._capture_source is not None and self._listener is not None
+                and self._phase in {"starting", "ready", "listening", "reconnecting"})
+
+    def _sync_channel_meters(self) -> None:
+        """Poll meters only while a test runs or watched production capture does.
+
+        Called at every boundary that changes either condition; when neither
+        holds the timer stops and the rows clear, so the page never shows a
+        stale level from an earlier stream.
+        """
+
+        wanted = (self._channel_test_service is not None
+                  or (self._meters_watched and self._production_capture_open()))
+        if wanted and not self._shutting_down:
+            if not self._channel_timer.isActive():
+                self._channel_timer.start()
+            self._poll_channel_metrics()
+            return
+        self._channel_timer.stop()
+        if self._channel_metrics or self._channel_duplicate_warning:
+            self._channel_metrics = []
+            self._channel_duplicate_warning = ""
+            self.channelMetricsChanged.emit()
 
     @Slot()
     def _poll_channel_metrics(self) -> None:
         service = self._channel_test_service
-        if service is None:
-            return
-        try:
-            metrics = service.get_channel_metrics()
-        except Exception as exc:  # noqa: BLE001 - a failed test is a UI state
-            self._channel_test_error = f"{exc.__class__.__name__}: {exc}"
-            self._channel_timer.stop()
-            self.changed.emit()
-            return
+        if service is not None:
+            try:
+                metrics = service.get_channel_metrics()
+            except Exception as exc:  # noqa: BLE001 - a failed test is a UI state
+                self._channel_test_error = f"{exc.__class__.__name__}: {exc}"
+                self._channel_timer.stop()
+                self.changed.emit()
+                return
+        else:
+            source = self._capture_source
+            if not self._production_capture_open() or not hasattr(source, "channel_metrics"):
+                if self._channel_timer.isActive():
+                    self._sync_channel_meters()
+                return
+            try:
+                metrics = source.channel_metrics()
+            except Exception:  # noqa: BLE001 - a reconnecting input; next tick retries
+                return
+        selected = int(self._input_channel)
         rows = []
         for index in sorted(metrics):
             metric = metrics[index]
+            duplicate = getattr(metric, "duplicate_of", None)
             rows.append({
                 "index": metric.index,
                 "number": metric.number,
@@ -1001,9 +1302,30 @@ class AsrService(QObject):
                 "clipping": bool(metric.clipping),
                 "blocks": int(metric.blocks_analyzed),
                 "available": bool(metric.available),
+                "selected": int(metric.number) == selected,
+                # One-based number of the lower channel this one repeats, or 0.
+                "duplicateOf": int(duplicate) + 1 if duplicate is not None else 0,
             })
         self._channel_metrics = rows
+        self._channel_duplicate_warning = self._duplicate_warning(rows)
         self.channelMetricsChanged.emit()
+
+    def _duplicate_warning(self, rows: list[dict]) -> str:
+        copies = [row for row in rows if row["duplicateOf"]]
+        if not copies:
+            return ""
+        pairs = ", ".join(f"Channel {row['number']} = Channel {row['duplicateOf']}"
+                          for row in copies)
+        info = self._current_device() or {}
+        if input_path(str(info.get("hostapi") or "")) == "shared":
+            remedy = ("This entry goes through the Windows shared mixer: try the "
+                      "interface's WDM-KS entry (its meters must move), or give the "
+                      "preacher's microphone its own mixer output.")
+        else:
+            remedy = ("The mixer sends one signal to these channels: route the preacher's "
+                      "microphone to its own output (a direct out or separate bus).")
+        return (f"{pairs}: identical signals, mixed or copied before LVX receives them, "
+                f"so these channels cannot be separated here. {remedy}")
 
     @Slot(result=dict)
     def runMicCheck(self) -> dict:
@@ -1015,7 +1337,10 @@ class AsrService(QObject):
         if self._production_stream_active():
             return {"pending": False, "status": "busy",
                     "error": "Stop listening before testing the input."}
+        if self._mic_check_busy:
+            return {"pending": True}
         device = self._device
+        self._mic_check_busy = True
 
         def work() -> None:
             try:
@@ -1205,6 +1530,12 @@ class AsrService(QObject):
         if event is None:
             return
         trace.record("service_adapter", event_type=event.kind, revision=event.revision)
+        # A sentence that ends on a chapter number ("... and thirty one",
+        # "twenty eight") may be finished by the very next one ("verse three").
+        split_from = None
+        if event.final:
+            split_from = self._split_chapter
+            self._split_chapter = self._split_chapter_from(event)
         current_generation = self._navigation_generation_value()
         if (event.final and received_generation is not None
                 and current_generation is not None):
@@ -1281,6 +1612,10 @@ class AsrService(QObject):
             # not inherit it.
             self._last_speech_onset_ns = 0
             self._partials.reset()
+            # Several references in one breath: whichever path puts the first
+            # on screen (often a partial, which ends this final early below),
+            # the rest wait in the operator's queue.
+            self._queue_reference_list(event)
             if (self._voice_handled_utterance
                     and event.utterance_id == self._voice_handled_utterance):
                 self._diag(
@@ -1465,6 +1800,31 @@ class AsrService(QObject):
             # makes a duplicate final harmless even if a backend repeats it.
             if self._voice_commands_enabled and self._on_navigation_command is not None:
                 navigation = navigation_commands.parse_command(event.text)
+                if (navigation is not None
+                        and navigation.action == "go_to_chapter_verse"
+                        and continuation is not None):
+                    # "Genesis" ... "chapter one verse one": the book just
+                    # spoken completes the reference; the book on screen is
+                    # only for a chapter and verse said with no book at all.
+                    navigation = None
+                joined_split = False
+                if navigation is not None and navigation.action == "go_to_verse":
+                    split = (split_from if self._split_applies(split_from, event)
+                             else None)
+                    if (continuation is not None and continuation.complete
+                            and (split is None
+                                 or self._split_agrees(split, continuation))):
+                        # "John chapter three" | "verse sixteen": the reference
+                        # context finishes it, with its provenance, as if it
+                        # were said in one sentence. "verse sixteen" is not a
+                        # verse of whatever chapter is on screen.
+                        navigation = None
+                    elif split is not None:
+                        # "... and thirty one" | "verse three": the verse
+                        # belongs to the chapter just said. It is the newest
+                        # word on the matter, so it outranks an older anchor.
+                        navigation = self._join_split(split, navigation)
+                        joined_split = True
                 if navigation is not None:
                     command = navigation.as_dict()
                     command["correlationId"] = (
@@ -1496,8 +1856,27 @@ class AsrService(QObject):
                         )
                         if handled:
                             self._last_navigation_key = key
+                            if command["action"] == "go_to_bare_number":
+                                # The number was a verse of the chapter on
+                                # screen, not a chapter waiting for "verse N".
+                                self._split_chapter = None
                             self._consume_final(event)
                             return
+                    if joined_split:
+                        # That chapter is not in the book on screen ("twenty
+                        # eight" | "verse thirteen" during Hebrews 13). Nothing
+                        # moves: never the verse in the chapter on screen.
+                        self._diag(
+                            "split_reference_refused",
+                            session_id=event.session_id,
+                            correlation_id=f"{event.session_id}:{event.utterance_id}",
+                            utterance_id=event.utterance_id,
+                            revision=event.revision, mode="final",
+                            chapter=command.get("chapter"),
+                            reference=command.get("reference"),
+                        )
+                        self._consume_final(event)
+                        return
             # Custom phrases are tried only after both built-in grammars, so a
             # custom "next verse" cannot change the meaning of a built-in
             # command. They share the same final-only and duplicate-key rules.
@@ -1595,6 +1974,77 @@ class AsrService(QObject):
         if event.final and self._coordinator is not None:
             # Even an unchanged final must close its request lifecycle.
             self._coordinator.finish(event.utterance_id)
+
+    def _split_chapter_from(self, event) -> dict | None:
+        """The chapter number this final ended on, if it left one waiting."""
+
+        try:
+            found = dangling_chapter(str(event.reference_text or event.text or ""),
+                                     self._workspace_translation())
+        except Exception:  # noqa: BLE001 - a parse failure is just "no split"
+            return None
+        if found is None:
+            return None
+        chapter, book = found
+        return {"session": event.session_id, "at": time.monotonic(),
+                "chapter": chapter, "book": book}
+
+    @staticmethod
+    def _split_applies(split: dict | None, event) -> bool:
+        return bool(split is not None
+                    and split.get("session") == event.session_id
+                    and time.monotonic() - float(split.get("at") or 0.0)
+                    <= SPLIT_GAP_SECONDS)
+
+    @staticmethod
+    def _split_agrees(split: dict, continuation) -> bool:
+        """Whether the chapter just said is the one the context completes."""
+
+        try:
+            same_chapter = int(split["chapter"]) == int(continuation.chapter or 0)
+        except (TypeError, ValueError):
+            return False
+        return same_chapter and (not split["book"]
+                                 or split["book"] == continuation.book)
+
+    @staticmethod
+    def _join_split(split: dict, navigation):
+        """``chapter`` from the last sentence + ``verse N`` from this one."""
+
+        chapter, book, verse = split["chapter"], split["book"], navigation.value
+        if book:
+            label = f"{book} {chapter}:{verse}"
+            return navigation_commands.NavigationCommand(
+                action="go_to_reference", reference=label, spoken=label)
+        return navigation_commands.NavigationCommand(
+            action="go_to_chapter_verse", value=verse, chapter=chapter,
+            spoken=f"{chapter} verse {verse}")
+
+    def _queue_reference_list(self, event) -> None:
+        """Queue every reference after the first of a spoken list."""
+
+        workspace = getattr(self._coordinator, "workspace", None)
+        queue = getattr(workspace, "queueReferences", None)
+        if queue is None:
+            return
+        text = str(event.reference_text or event.text or "")
+        try:
+            references = spoken_references(text, self._workspace_translation())
+            if len(references) >= 2:
+                if self._origin == "live":
+                    # A new session clears inherited candidates and queue; begin
+                    # it before queueing, not after (it is idempotent).
+                    workspace.beginLiveSession(event.session_id)
+                added = queue([reference.label for reference in references[1:]])
+                if added:
+                    self._diag("reference_list_queued",
+                               session_id=event.session_id,
+                               correlation_id=f"{event.session_id}:{event.utterance_id}",
+                               utterance_id=event.utterance_id,
+                               revision=event.revision, mode="final",
+                               references=added)
+        except Exception:  # noqa: BLE001 - the queue is a convenience, never fatal
+            return
 
     def _navigation_generation_value(self) -> int | None:
         """Read the app's authoritative manual-navigation generation."""
@@ -2053,10 +2503,17 @@ class AsrService(QObject):
         self._speech_active = False
         if not (result or {}).get("finalized"):
             self._activity = self._activity or "Stopped"
+        # A switch still in flight died with its source; its late result only
+        # saves the channel if the module had already routed it.
+        self._channel_switch_target = 0
+        self._channel_switch_source = None
+        self._input_channel_notice = ""
+        self._sync_channel_meters()
         self.changed.emit()
 
     @Slot(object)
     def _on_mic_check(self, result: dict) -> None:
+        self._mic_check_busy = False
         self._mic_check = dict(result or {})
         self.changed.emit()
 
@@ -2142,6 +2599,30 @@ class AsrService(QObject):
         except Exception:  # noqa: BLE001 - a broken listener is still an owner
             return True
 
+    def _rescan_if_idle(self) -> None:
+        """Let PortAudio see reconnected devices when VSL owns no stream.
+
+        Only for the real module: an injected service factory brings its own
+        device backend, and PortAudio's re-initialisation would close any
+        stream still open, so it never runs while one might be.
+        """
+
+        if self._channel_service_factory is not None:
+            return
+        if (self._production_stream_active() or self.channelTestActive
+                or self._mic_check_busy or self._shutting_down):
+            return
+        capture.rescan_devices()
+
+    @staticmethod
+    def _device_label(row: dict) -> str:
+        name = str(row.get("name") or f"Input {row.get('index')}")
+        host = hostapi_label(str(row.get("hostapi") or ""))
+        if not host:
+            return name
+        channels = int(row.get("channels") or 0)
+        return f"{name} · {host} · {channels} ch" if channels > 0 else f"{name} · {host}"
+
     def _make_capture_source(self, info: dict) -> ChannelCapture:
         rate = float(info.get("samplerate") or 0.0)
         return ChannelCapture(
@@ -2163,11 +2644,14 @@ class AsrService(QObject):
         self._phase = "error"
         self._status = self._error
         self._listener = None
+        self._channel_switch_target = 0
+        self._channel_switch_source = None
         self._diag(
             "listen_failed", reason=self._error, phase=self._phase,
             listenSequence=self._listen_sequence,
             elapsedMs=self._listen_elapsed_ms(), mode="live",
         )
+        self._sync_channel_meters()
         self.changed.emit()
 
     def _emit_all(self) -> None:

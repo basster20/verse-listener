@@ -1,8 +1,8 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""VSL Windows x64 onedir build.
+"""LVX Windows x64 onedir build (internal package: ``vsl``).
 
 The bundle is deliberately onedir with ``contents_directory='.'`` so every
-runtime asset sits beside ``VSL.exe`` and the application's resource root is
+runtime asset sits beside ``LVX.exe`` and the application's resource root is
 the executable directory (the same resolution used from a source checkout).
 The model, NeMo runtime, Bible, QML and assets are copied verbatim; the Inno
 Setup script packs this directory into one installer.
@@ -78,13 +78,13 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="VSL",
+    name="LVX",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
     console=False,
-    icon=str(ROOT / "assets" / "icon" / "vsl.ico"),
+    icon=str(ROOT / "assets" / "icon" / "lvx.ico"),
     version=str(ROOT / "packaging" / "version_info.txt"),
 )
 
@@ -94,5 +94,5 @@ coll = COLLECT(
     a.datas,
     strip=False,
     upx=False,
-    name="VSL",
+    name="LVX",
 )

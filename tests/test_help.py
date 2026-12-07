@@ -68,7 +68,7 @@ def test_help_entry_opens_the_local_help_page(qapp, data_dir: Path) -> None:
     assert controller.ui.overlay == "settings"
     assert controller.ui.settingsPage == 4
     assert any("Alt+L" in text for text in texts)
-    assert any("About VSL" in text for text in texts)
+    assert any("About LVX" in text for text in texts)
 
     controller.ui.closeOverlay()
     QTest.qWait(250)

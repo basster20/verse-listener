@@ -1,8 +1,10 @@
 """GitHub feedback destination, without inventing a repository or submission.
 
-The repository is opt-in configuration (``VSL_GITHUB_REPOSITORY`` or
-``feedback.json`` in the data directory). When it is absent, the sheet remains
-usable for composing feedback but no URL is opened and the operator is told why.
+The repository is opt-in configuration (``LVX_GITHUB_REPOSITORY`` or
+``feedback.json`` in the data directory; the pre-rename
+``VSL_GITHUB_REPOSITORY`` is still read for compatibility). When it is absent,
+the sheet remains usable for composing feedback but no URL is opened and the
+operator is told why.
 """
 
 from __future__ import annotations
@@ -47,7 +49,10 @@ def repository_from(value: str) -> str:
 
 def load_repository(data_dir: Path, environ: dict | None = None) -> str:
     env = os.environ if environ is None else environ
-    configured = repository_from(env.get("VSL_GITHUB_REPOSITORY", ""))
+    configured = repository_from(os.environ.get("LVX_GITHUB_REPOSITORY", ""))
+    if not configured:
+        # The former product name's variable keeps existing setups working.
+        configured = repository_from(env.get("VSL_GITHUB_REPOSITORY", ""))
     if configured:
         return configured
     path = Path(data_dir) / "feedback.json"
@@ -65,7 +70,7 @@ def diagnostics(app_version: str, asr_available: bool, asr_phase: str,
     return "\n".join((
         "### Diagnostics (explicitly attached by the operator)",
         "",
-        f"- VSL: {app_version}",
+        f"- LVX: {app_version}",
         f"- Platform: {platform.system()} {platform.release()}",
         f"- Python: {platform.python_version()}",
         f"- Renderer: {renderer or 'unknown'}",
@@ -85,7 +90,7 @@ def issue_url(repository: str, kind: str, title: str, body: str) -> str:
     if not message:
         return ""
     issue_title = str(title or "").strip() or heading
-    full_body = f"{message}\n\n---\n*Submitted from VSL's {heading} form.*\n"
+    full_body = f"{message}\n\n---\n*Submitted from LVX's {heading} form.*\n"
     query = urlencode({
         "title": issue_title,
         "body": full_body,

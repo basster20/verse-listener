@@ -230,7 +230,7 @@ def run_ndi_verify(application, controller, operator, out_dir: Path) -> int:
     started = wait_for(lambda: controller.ndi.state == "sending", 8.0)
     check("NDI starts from the Outputs sheet", True, started, started, controller.ndi.lastError)
     check("sender availability reports the runtime", True, controller.ndi.available)
-    check("default source name is VSL", "VSL", controller.ndi.sourceName)
+    check("default source name is LVX", "LVX", controller.ndi.sourceName)
     check("source status text", "Sending", controller.ndi.stateText)
 
     # 2. Discovery through an independent finder.
@@ -473,14 +473,14 @@ def run_ndi_verify(application, controller, operator, out_dir: Path) -> int:
     # program window, so the 1080p frame is built from a rendered QImage and
     # pushed through the same sender, runtime and receiver.
     probe_sender = NdiSender(RuntimeNdiBackend)
-    if probe_sender.start("VSL 1080p probe"):
+    if probe_sender.start("LVX 1080p probe"):
         probe_finder = ndi.find_create_v2()
         probe_source = None
         probe_deadline = time.monotonic() + 8.0
         while time.monotonic() < probe_deadline and probe_source is None:
             ndi.find_wait_for_sources(probe_finder, 400)
             for candidate in ndi.find_get_current_sources(probe_finder) or []:
-                if "VSL 1080p probe" in candidate.ndi_name:
+                if "LVX 1080p probe" in candidate.ndi_name:
                     probe_source = candidate
                     break
         ndi.find_destroy(probe_finder)
@@ -547,7 +547,7 @@ def run_ndi_verify(application, controller, operator, out_dir: Path) -> int:
     receiver.latest(0.9)
     controller.output.selectMode("direct")
     ui.wait(1200)
-    check("switching to VSL Direct stops the sender and opens one window",
+    check("switching to LVX Direct stops the sender and opens one window",
           ("direct", 1, "stopped"),
           (controller.output.mode, controller.outputs.openCount, controller.ndi.state))
     receiver.latest(0.9)

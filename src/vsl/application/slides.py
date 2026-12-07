@@ -33,6 +33,19 @@ def _clean(value, fallback: str = "") -> str:
     return str(value if value is not None else fallback).replace("\x00", "").strip()
 
 
+def _label(slide: dict, index: int) -> str:
+    """The operator's name for a slide: its title, else its first line of text."""
+
+    title = _clean(slide.get("title"))
+    if title:
+        return title
+    first = next((line.strip() for line in _clean(slide.get("body")).splitlines()
+                  if line.strip()), "")
+    if first:
+        return first if len(first) <= 48 else first[:47].rstrip() + "…"
+    return f"Slide {index + 1}"
+
+
 class SlideDeck(QObject):
     """Deck authoring, selection, persistence and shared-renderer presentation."""
 
@@ -51,6 +64,10 @@ class SlideDeck(QObject):
         self._selected = 0
         self._presenting = False
         self._return_verse: Verse | None = None
+        # Which slide is on screen, by identity (moves and deletes keep it
+        # right), and the text it went live with (so an edit can be flagged).
+        self._live_slide_id = ""
+        self._live_body = ""
         self._message = ""
         self._load()
         # The deck does not own the programme; PresentationService does. When
@@ -85,13 +102,40 @@ class SlideDeck(QObject):
             return []
         return [
             {"index": index, "id": slide["id"], "title": slide["title"],
-             "body": slide["body"], "number": index + 1}
+             "body": slide["body"], "number": index + 1,
+             "label": _label(slide, index),
+             "empty": not _clean(slide.get("body")),
+             "live": self._presenting and slide["id"] == self._live_slide_id}
             for index, slide in enumerate(deck["slides"])
         ]
 
     @Property(int, notify=selectionChanged)
     def selectedIndex(self) -> int:
         return self._selected
+
+    @Property(str, notify=selectionChanged)
+    def selectedId(self) -> str:
+        slide = self._slide()
+        return str(slide.get("id") or "") if slide else ""
+
+    @Property(int, notify=selectionChanged)
+    def liveIndex(self) -> int:
+        """The on-screen slide's position in the open deck, or -1."""
+
+        return self._live_index()
+
+    @Property(bool, notify=selectionChanged)
+    def selectedIsLive(self) -> bool:
+        slide = self._slide()
+        return bool(self._presenting and slide is not None
+                    and slide["id"] == self._live_slide_id)
+
+    @Property(bool, notify=selectionChanged)
+    def liveOutdated(self) -> bool:
+        """The on-screen slide was edited after it went live."""
+
+        slide = self._find(self._live_slide_id) if self._presenting else None
+        return bool(slide is not None and _clean(slide.get("body")) != self._live_body)
 
     @Property(str, notify=selectionChanged)
     def selectedTitle(self) -> str:
@@ -175,8 +219,10 @@ class SlideDeck(QObject):
         deck = self._deck()
         if deck is None:
             return False
+        # No placeholder title: the list names an untitled slide by its first
+        # line of text, so ten new slides are not ten rows called "New slide".
         deck["slides"].append({
-            "id": _new_id("slide"), "title": "New slide", "body": "",
+            "id": _new_id("slide"), "title": "", "body": "",
         })
         self._selected = len(deck["slides"]) - 1
         self._save()
@@ -255,6 +301,39 @@ class SlideDeck(QObject):
         self.selectionChanged.emit()
         return True
 
+    @Slot(str, str, result=bool)
+    def setSlideTitleById(self, slide_id: str, title: str) -> bool:
+        """Save a title to the slide it was typed for, wherever it now is.
+
+        The editor commits by identity: committing "the selected slide" wrote
+        text typed for one slide into another when the operator clicked a
+        different slide before the field lost focus.
+        """
+
+        slide = self._find(slide_id)
+        if slide is None:
+            return False
+        value = _clean(title)
+        if slide["title"] != value:
+            slide["title"] = value
+            self._save()
+            self.selectionChanged.emit()
+        return True
+
+    @Slot(str, str, result=bool)
+    def setSlideBodyById(self, slide_id: str, body: str) -> bool:
+        """Save slide text to the slide it was typed for (see setSlideTitleById)."""
+
+        slide = self._find(slide_id)
+        if slide is None:
+            return False
+        value = _clean(body)
+        if slide["body"] != value:
+            slide["body"] = value
+            self._save()
+            self.selectionChanged.emit()
+        return True
+
     @Slot(result=bool)
     def presentSelected(self) -> bool:
         return self.presentSlide(self._selected)
@@ -266,19 +345,29 @@ class SlideDeck(QObject):
         if deck is None or slide is None:
             self._set_message("Add a slide before presenting")
             return False
-        title = _clean(slide.get("title")) or f"Slide {index + 1}"
+        title = _label(slide, int(index))
         body = _clean(slide.get("body"))
         if not body:
             self._set_message("Write slide text before presenting")
             return False
         if not self._presenting:
             self._return_verse = self._presentation.snapshot()
-        verse = Verse(reference=title, text=body, translation="",
+        # A slide shows only its text. The title names the slide for the
+        # operator (deck list, "is live" notice) and is never drawn under it.
+        verse = Verse(reference="", text=body, translation="",
                       source="slide", origin="manual", evidence=None)
+        # Mark the session before presenting: the presentation watcher runs
+        # inside present() and must see this slide as the deck's own.
+        was_presenting = self._presenting
+        previous_live = (self._live_slide_id, self._live_body)
+        self._presenting = True
+        self._live_slide_id = str(slide["id"])
+        self._live_body = body
         if not self._presentation.present(verse):
+            self._presenting = was_presenting
+            self._live_slide_id, self._live_body = previous_live
             return False
         self._selected = int(index)
-        self._presenting = True
         self._save()
         self.selectionChanged.emit()
         self.presentingChanged.emit()
@@ -297,7 +386,10 @@ class SlideDeck(QObject):
         live = str(self._presentation.source or "") == "slide"
         self._return_verse = None
         self._presenting = False
+        self._live_slide_id = ""
+        self._live_body = ""
         self.presentingChanged.emit()
+        self.selectionChanged.emit()
         if live and restore is not None:
             self._presentation.present(restore)
             self._set_message("Slide presentation stopped; previous Scripture restored")
@@ -307,27 +399,57 @@ class SlideDeck(QObject):
 
     @Slot(result=bool)
     def nextSlide(self) -> bool:
-        deck = self._deck()
-        if deck is None or not deck["slides"]:
-            return False
-        index = self._selected
-        if index < 0:
-            index = 0
-        elif index + 1 >= len(deck["slides"]):
-            return False
-        return self.presentSlide(index + 1)
+        """Present the next slide with text after the one on screen.
+
+        While a slide is live, Next moves from *that* slide, not from the one
+        the operator happens to be editing. Empty slides are skipped.
+        """
+
+        return self._step(1)
 
     @Slot(result=bool)
     def previousSlide(self) -> bool:
+        return self._step(-1)
+
+    def _step(self, delta: int) -> bool:
         deck = self._deck()
         if deck is None or not deck["slides"]:
+            self._set_message("Add a slide before presenting")
             return False
-        index = self._selected
-        if index <= 0:
+        slides = deck["slides"]
+        base = self._live_index()
+        if base < 0:
+            base = self._selected
+        if base < 0:
+            # Nothing live or selected: Next starts at the first slide.
+            base = -1 if delta > 0 else len(slides)
+        index = base + delta
+        while 0 <= index < len(slides) and not _clean(slides[index].get("body")):
+            index += delta
+        if not 0 <= index < len(slides):
+            self._set_message("This is the last slide" if delta > 0
+                              else "This is the first slide")
             return False
-        return self.presentSlide(index - 1)
+        return self.presentSlide(index)
 
     # -------------------------------------------------------------- internals
+
+    def _find(self, slide_id: str) -> dict | None:
+        wanted = str(slide_id or "")
+        if not wanted:
+            return None
+        for deck in self._decks:
+            for slide in deck["slides"]:
+                if slide["id"] == wanted:
+                    return slide
+        return None
+
+    def _live_index(self) -> int:
+        deck = self._deck()
+        if deck is None or not self._presenting or not self._live_slide_id:
+            return -1
+        return next((index for index, slide in enumerate(deck["slides"])
+                     if slide["id"] == self._live_slide_id), -1)
 
     def _on_presentation_changed(self) -> None:
         """End this deck's session when another surface takes the programme."""
@@ -338,7 +460,10 @@ class SlideDeck(QObject):
             return  # one of this deck's own slides is still live
         self._presenting = False
         self._return_verse = None
+        self._live_slide_id = ""
+        self._live_body = ""
         self.presentingChanged.emit()
+        self.selectionChanged.emit()
 
     def _deck(self) -> dict | None:
         if 0 <= self._active_deck < len(self._decks):

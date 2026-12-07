@@ -139,6 +139,24 @@ def _strip_lead_in(text: str) -> str:
     return value
 
 
+def _spoken_book(text: str) -> str:
+    """Canonical book for one spoken book phrase, or ``""``.
+
+    Bare Sam/Samuel has deliberately no alias; it goes through the same
+    ordinal-aware classifier the reference resolver uses, so "Sam" anchors
+    Psalms and "First Sam" anchors 1 Samuel exactly as in a full reference.
+    """
+
+    try:
+        book = str(book_names.canonical(text) or "")
+        if book:
+            return book
+        special = book_names.samuel_psalms(text)
+    except Exception:  # noqa: BLE001 - a missing catalogue is not a match
+        return ""
+    return special[0] if special else ""
+
+
 def book_anchor(text: str) -> str:
     """Return a canonical book when ``text`` is a standalone book mention.
 
@@ -150,10 +168,7 @@ def book_anchor(text: str) -> str:
     candidate = _strip_lead_in(text)
     if not candidate:
         return ""
-    try:
-        return str(book_names.canonical(candidate) or "")
-    except Exception:  # noqa: BLE001 - a missing catalogue is not a match
-        return ""
+    return _spoken_book(candidate)
 
 
 def _looks_like_cue(text: str) -> bool:
@@ -293,10 +308,7 @@ def _compact_after_book(text: str, book: str) -> bool:
     candidate = _strip_lead_in(text)
     words = candidate.split()
     for index in range(1, min(6, len(words)) + 1):
-        try:
-            spoken_book = str(book_names.canonical(" ".join(words[:index])) or "")
-        except Exception:  # noqa: BLE001 - a missing catalogue is not a match
-            spoken_book = ""
+        spoken_book = _spoken_book(" ".join(words[:index]))
         if spoken_book != book:
             continue
         remainder = " ".join(words[index:])

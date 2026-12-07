@@ -36,7 +36,7 @@ Section {
 
             Trough {
                 iconOnly: true
-                segmentHeight: 36
+                segmentHeight: Math.round(36 * Design.uiScale)
                 options: [
                     { value: 0, icon: "align-left" },
                     { value: 1, icon: "align-center" },
@@ -48,7 +48,7 @@ Section {
 
             Trough {
                 iconOnly: true
-                segmentHeight: 36
+                segmentHeight: Math.round(36 * Design.uiScale)
                 options: [
                     { value: 0, icon: "valign-top" },
                     { value: 1, icon: "valign-middle" },
@@ -93,7 +93,7 @@ Section {
                     required property var modelData
 
                     width: (grid.width - 8) / 2
-                    height: 40
+                    height: Math.round(40 * Design.uiScale)
                     radius: 8
                     color: Design.surface1
 
@@ -107,7 +107,7 @@ Section {
                             text: modelData.label
                             color: Design.textTertiary
                             font.family: Design.uiFamily
-                            font.pixelSize: 11
+                            font.pixelSize: Design.fontSmall
                             anchors.verticalCenter: parent.verticalCenter
                         }
 
@@ -115,7 +115,7 @@ Section {
                             text: modelData.value + " px"
                             color: Design.textSecondary
                             font.family: Design.uiFamily
-                            font.pixelSize: 12
+                            font.pixelSize: Design.fontLabel
                             anchors.verticalCenter: parent.verticalCenter
                         }
                     }

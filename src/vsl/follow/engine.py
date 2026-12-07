@@ -20,7 +20,6 @@ from .declarations import ReadingDeclaration
 LOCAL_ACCEPT = 0.56
 SMALL_JUMP_ACCEPT = 0.66
 LARGE_JUMP_ACCEPT = 0.72
-OUT_OF_RANGE_ACCEPT = 0.84
 AMBIGUITY_MARGIN = 0.035
 BUFFER_FINALS = 4
 BUFFER_TOKENS = 260
@@ -694,13 +693,17 @@ class ChapterFollow:
         session = self._session
         assert session is not None
         distance = abs(int(candidate.verse) - int(current))
-        if session.declared_end is not None and candidate.verse > session.declared_end:
-            return OUT_OF_RANGE_ACCEPT
         if distance <= 2:
             return LOCAL_ACCEPT
         if distance <= 4:
             return SMALL_JUMP_ACCEPT
         return LARGE_JUMP_ACCEPT
+
+    def _in_declared_range(self, verse: int) -> bool:
+        session = self._session
+        if session is None or session.declared_end is None:
+            return True
+        return int(session.declared_start) <= int(verse) <= int(session.declared_end)
 
     def _update_range_state(self) -> None:
         session = self._session
@@ -709,7 +712,7 @@ class ChapterFollow:
         if session.declared_end is None:
             session.range_status = RANGE_OPEN
             return
-        if session.actual_current > session.declared_end:
+        if not self._in_declared_range(session.actual_current):
             session.range_status = RANGE_SUPERSEDED
         elif session.actual_current == session.declared_end:
             session.range_status = RANGE_COMPLETE
@@ -784,6 +787,9 @@ class ChapterFollow:
             self._last_rejection = "ambiguous candidate separation"
             self._no_match += 1
             return False
+        # A declared range sets the starting point and status only.  Reading
+        # outside it is followed under the same evidence rules as any other
+        # in-chapter move, so verse 8 after a "3 to 7" range advances normally.
         if partial and top.verse != session.actual_current and not top.exact_anchor:
             self._last_rejection = "stable partial without distinctive anchor"
             self._no_match += 1
@@ -810,12 +816,6 @@ class ChapterFollow:
             distance = abs(int(top.verse) - int(session.actual_current))
             if distance > 4 and not top.exact_anchor:
                 self._last_rejection = "large jump without distinctive anchor"
-                self._no_match += 1
-                return False
-            if (session.declared_end is not None
-                    and top.verse > session.declared_end
-                    and (not top.exact_anchor or top.longest < 4)):
-                self._last_rejection = "out of range without distinctive anchor"
                 self._no_match += 1
                 return False
         self._no_match = 0

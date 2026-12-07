@@ -11,7 +11,7 @@ Item {
 
     width: parent ? parent.width : 0
     // DESIGN_SPEC §10: VSL rows are 88–100 px.
-    height: Math.round(Math.max(88, textColumn.height + 32))
+    height: Math.round(Math.max(88 * Design.uiScale, textColumn.height + 32))
 
     Column {
         id: textColumn
@@ -26,7 +26,7 @@ Item {
             text: root.label
             color: Design.textPrimary
             font.family: Design.uiFamily
-            font.pixelSize: 15
+            font.pixelSize: Design.fontHeading
             font.weight: Font.Medium
             wrapMode: Text.WordWrap
         }
@@ -37,7 +37,7 @@ Item {
             text: root.description
             color: Design.textSecondary
             font.family: Design.uiFamily
-            font.pixelSize: 13
+            font.pixelSize: Design.fontBody
             lineHeight: 1.45
             wrapMode: Text.WordWrap
         }

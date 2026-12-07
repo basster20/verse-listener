@@ -26,8 +26,10 @@ Item {
     // 780 px window. The icon is the VSL 16 px, not the 22 px screenshot
     // approximation: VSL renders at 150% scaling, where 16 CSS px measures
     // ~24 device px.
-    width: root.compact ? 48 : 56
-    height: 42
+    // N-1.16: the box, icon and caption all follow Design.uiScale, so the
+    // 6 + icon + 4 + caption + 6 composition holds at every window size.
+    width: Math.round((root.compact ? 48 : 56) * Design.uiScale)
+    height: Math.round(42 * Design.uiScale)
 
     readonly property bool hovered: area.containsMouse && enabled
     readonly property bool pressed: area.pressed && enabled
@@ -35,11 +37,13 @@ Item {
     // Typed colour: Qt.lighter/darker accept a string, but the contrast
     // helpers below need colour components.
     readonly property color overrideColor: root.overridden ? root.backgroundOverride : "transparent"
-    readonly property color restColor: overridden ? overrideColor : Design.surface1
+    // N-1.16: tools are quiet at rest and surface on hover; the active tool
+    // keeps a filled surface.  A per-theme override keeps its own colour.
+    readonly property color restColor: overridden ? overrideColor : "transparent"
     readonly property color hoverColor: overridden ? Qt.lighter(overrideColor, 1.14)
-                                                     : Design.surface2
+                                                     : Design.surface1
     readonly property color activeColor: overridden ? Qt.lighter(overrideColor, 1.24)
-                                                      : Design.surface3
+                                                      : Design.surface2
     readonly property color pressedColor: overridden ? Qt.darker(overrideColor, 1.08)
                                                        : Design.surface2
 
@@ -64,7 +68,9 @@ Item {
 
     // Typed colour so the JavaScript contrast helpers receive a colour, not
     // the raw token string.
-    readonly property color themeForeground: root.live ? Design.accent : Design.textSecondary
+    readonly property color themeForeground: root.live ? Design.accent
+                                             : (root.active || root.hovered) ? Design.textPrimary
+                                             : Design.textSecondary
 
     readonly property color foregroundColor: {
         if (!root.enabled)
@@ -94,19 +100,23 @@ Item {
              : root.restColor
         border.width: root.activeFocus ? 1 : 0
         border.color: Design.focusRing
+        scale: root.pressed ? Design.pressScale : 1
 
-        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: Design.motionFast; easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: Design.motionFast; easing.type: Easing.OutCubic } }
     }
 
     Column {
         anchors.centerIn: parent
         spacing: 4
+        scale: root.pressed ? Design.pressScale : 1
+        Behavior on scale { NumberAnimation { duration: Design.motionFast; easing.type: Easing.OutCubic } }
 
         Icon {
             objectName: "navToolIcon"
             anchors.horizontalCenter: parent.horizontalCenter
             name: root.icon
-            size: 16
+            size: Math.round(16 * Design.uiScale)
             // Glyph styling stays independent of the surface override apart
             // from the readability fallback above.
             color: root.foregroundColor
@@ -118,9 +128,9 @@ Item {
             text: root.label
             color: root.foregroundColor
             font.family: Design.uiFamily
-            font.pixelSize: 10
+            font.pixelSize: Design.fontCaption
             font.weight: Font.DemiBold
-            font.letterSpacing: -0.3
+            font.letterSpacing: -0.3 * Design.trackingScale
         }
     }
 

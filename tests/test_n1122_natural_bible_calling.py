@@ -620,14 +620,17 @@ def test_samuel_book_of_forms_reach_the_command_path() -> None:
         assert classify_reference(spoken).status == REFERENCE_VALID, spoken
 
 
-def test_conjoined_multi_reference_final_does_not_present(
+def test_conjoined_multi_reference_final_presents_first_and_queues_the_rest(
         qapp, data_dir: Path) -> None:
+    # Superseded 2026-12-06: refusing the whole list lost every passage of a
+    # preacher's list. Nothing is truncated now either: the first goes live
+    # and the rest wait in the queue (see test_spoken_reference_lists.py).
     controller = _controller(data_dir)
-    _open(controller, "John", 3, "John.3.16")
-    before = controller.presentation.reference
+    _open(controller, "Genesis", 1, "Genesis.1.1")
     controller.asr._handle_raw(_raw(
         "Open John 3 verse 16 and Romans 8 verse 28", segment=1, sequence=1))
-    assert controller.presentation.reference == before
+    assert controller.presentation.reference == "John 3:16"
+    assert [row["reference"] for row in controller.workspace.queue] == ["Romans 8:28"]
 
 
 # --------------------------------- feature L: revisions, duplicates, raw text

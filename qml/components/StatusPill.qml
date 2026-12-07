@@ -5,7 +5,7 @@ Rectangle {
     property color tone: Design.textTertiary
 
     width: label.implicitWidth + 20
-    height: 24
+    height: Math.round(24 * Design.uiScale)
     radius: 12
     color: Design.surface1
     border.width: 1
@@ -17,7 +17,7 @@ Rectangle {
         text: parent.text
         color: parent.tone
         font.family: Design.uiFamily
-        font.pixelSize: 10
+        font.pixelSize: Design.fontCaption
         font.weight: Font.Medium
     }
 }

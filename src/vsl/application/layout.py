@@ -147,7 +147,7 @@ class WorkspaceLayout(QObject):
             # the queue misaligned with the Bible row, so they are reset once,
             # with a message, instead of being silently reinterpreted.
             self._set_message(
-                "Workspace layout was reset to the VSL default grid"
+                "Workspace layout was reset to the LVX default grid"
             )
             return
         self._outer = _share(document.get("outer"), DEFAULT_OUTER, 0.12, 0.88)

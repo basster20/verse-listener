@@ -15,6 +15,10 @@ import QtQuick
  *
  * Every variant uses the flat VSL treatment. The soft variants have no border
  * at rest, which keeps them visually distinct from the primary variant.
+ *
+ * N-1.16 redesign: the primary gradient is gone (one flat accent), presses
+ * scale the surface by Design.pressScale, and every state change uses the
+ * shared Design.motion* timings.
  */
 Item {
     id: root
@@ -24,14 +28,15 @@ Item {
     property string variant: "soft"
     property bool compact: false
     property bool enabled: true
-    property int iconSize: 16
+    property int iconSize: Math.round(16 * Design.uiScale)
 
     signal clicked()
 
-    implicitHeight: root.compact ? 32 : 36
+    implicitHeight: Math.round((root.compact ? 32 : 36) * Design.uiScale)
     implicitWidth: content.implicitWidth
-                   + (root.variant === "ghost" ? 16 : root.compact ? 24 : 32)
+                   + Math.round((root.variant === "ghost" ? 16 : root.compact ? 24 : 32) * Design.uiScale)
     opacity: enabled ? 1 : 0.5
+    Behavior on opacity { NumberAnimation { duration: Design.motionBase; easing.type: Easing.OutCubic } }
     activeFocusOnTab: true
 
     readonly property bool hovered: area.containsMouse && enabled
@@ -44,48 +49,53 @@ Item {
     Keys.onEnterPressed: if (enabled) root.clicked()
     Keys.onSpacePressed: if (enabled) root.clicked()
 
+    // N-1.16: keyboard focus is a soft 2 px ring outside the button, so it
+    // never changes the button's own border or size.
+    Rectangle {
+        anchors.fill: background
+        anchors.margins: -3
+        radius: background.radius + 3
+        color: "transparent"
+        border.width: 2
+        border.color: Design.focusRing
+        opacity: root.activeFocus ? 0.85 : 0
+        scale: background.scale
+        Behavior on opacity { NumberAnimation { duration: Design.motionBase; easing.type: Easing.OutCubic } }
+    }
+
     Rectangle {
         id: background
 
         anchors.fill: parent
-        radius: 12
-        // VSL soft/ghost variants carry no border at rest; the primary
-        // and danger variants keep the brand/danger hairline.
-        border.width: root.primary || root.danger || root.activeFocus ? 1 : 0
-        border.color: root.activeFocus ? Design.focusRing
-                      : root.primary ? Design.accent
-                      : root.danger ? Design.dangerBorder
-                      : "transparent"
+        radius: Design.radiusControl + 1
+        // Flat surfaces: soft/ghost carry no border at rest; danger keeps its
+        // hairline so it never reads as a neutral action.
+        border.width: root.danger ? 1 : 0
+        border.color: root.danger ? Design.dangerBorder : "transparent"
         color: {
             if (root.danger)
                 return root.pressed ? Qt.darker(Design.dangerBg, 1.2)
                      : root.hovered ? Design.dangerHover : Design.dangerBg
             if (root.primary)
-                return root.pressed ? Qt.darker(Design.accentPress, 1.06)
-                     : root.hovered ? Qt.lighter(Design.accent, 1.06)
+                return root.pressed ? Design.accentPress
+                     : root.hovered ? Qt.lighter(Design.accent, 1.08)
                      : Design.accent
             if (root.ghost)
-                return root.pressed ? Design.surface3
+                return root.pressed ? Design.surface2
                      : root.hovered ? Design.surface1 : "transparent"
             return root.pressed ? Design.surface3
                  : root.hovered ? Design.surface2 : Design.surface1
         }
+        scale: root.pressed ? Design.pressScale : 1
 
-        // VSL primary gradient: brand-300 -> brand-400.
-        gradient: root.primary && root.enabled ? primaryGradient : null
-
-        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-    }
-
-    Gradient {
-        id: primaryGradient
-        GradientStop { position: 0; color: root.pressed ? Design.accentPress : Design.accent }
-        GradientStop { position: 1; color: Qt.darker(Design.accentPress, 1.05) }
+        Behavior on color { ColorAnimation { duration: Design.motionFast; easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: Design.motionFast; easing.type: Easing.OutCubic } }
     }
 
     Row {
         id: content
         anchors.centerIn: parent
+        scale: background.scale
         spacing: root.primary || root.danger ? 10 : 8
 
         Icon {
@@ -103,9 +113,9 @@ Item {
             color: root.primary || root.danger ? "#ffffff"
                  : (root.enabled ? Design.textPrimary : Design.textDisabled)
             font.family: Design.uiFamily
-            font.pixelSize: 12
+            font.pixelSize: Design.fontLabel
             font.weight: Font.Medium
-            font.letterSpacing: -0.36
+            font.letterSpacing: -0.36 * Design.trackingScale
             visible: text !== ""
         }
     }

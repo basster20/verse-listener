@@ -3,7 +3,7 @@
 Milestone: N-1.14.2 acceptance (five recovered translations, translation-import crash
 fix, Nemotron startup readiness).
 
-Test date: 2026-12-04. Machine: local Windows 11 development checkout (`native-prototype`).
+Test date: 2026-12-04. Machine: `<project>`.
 
 ## A. Executive result
 

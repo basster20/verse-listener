@@ -10,7 +10,7 @@ Item {
 
     property var options: []
     property var value
-    property int segmentHeight: 38
+    property int segmentHeight: Math.round(38 * Design.uiScale)
     property bool accentActive: false
     property bool iconOnly: false
 
@@ -85,7 +85,7 @@ Item {
                     text: modelData.label !== undefined ? modelData.label : ""
                     color: chip.active ? Design.textPrimary : Design.textSecondary
                     font.family: Design.uiFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Design.fontLabel
                     font.weight: chip.active ? Font.Medium : Font.Normal
                 }
 

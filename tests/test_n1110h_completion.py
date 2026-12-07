@@ -161,7 +161,10 @@ def test_slide_deck_authors_presents_persists_and_restores(qapp, data_dir: Path)
     assert deck.setSlideBody("Grace and peace to you.") is True
     assert deck.presentSelected() is True
     assert controller.presentation.source == "slide"
-    assert controller.presentation.reference == "Welcome"
+    # The slide shows its text only; the title is the operator's name for it.
+    assert controller.presentation.reference == ""
+    assert controller.presentation.referenceLabel == ""
+    assert deck.message == "Welcome is live"
     assert deck.nextSlide() is False
     assert deck.stopPresentation() is True
     assert controller.presentation.reference == before.reference
@@ -171,6 +174,22 @@ def test_slide_deck_authors_presents_persists_and_restores(qapp, data_dir: Path)
     assert restarted.slides.selectedTitle == "Welcome"
     assert restarted.slides.selectedBody == "Grace and peace to you."
     assert (data_dir / "slides.json").is_file()
+
+
+def test_untitled_slides_show_no_numbered_caption(qapp, data_dir: Path):
+    """No "Slide 1", "Slide 2" line under a slide: the output shows its text only."""
+
+    controller = _controller(data_dir)
+    deck = controller.slides
+    for body in ("SUNDAY SCHOOL", "Welcome back"):
+        assert deck.addSlide() is True
+        assert deck.setSlideTitle("") is True
+        assert deck.setSlideBody(body) is True
+    for index, body in enumerate(("SUNDAY SCHOOL", "Welcome back")):
+        assert deck.presentSlide(index) is True
+        assert controller.presentation.text == body
+        assert controller.presentation.reference == ""
+        assert controller.presentation.referenceLabel == ""
 
 
 def test_alert_style_preferences_persist_but_message_does_not(tmp_path: Path):

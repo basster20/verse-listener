@@ -8,6 +8,11 @@ PanelFrame {
 
     title: "Live display"
 
+    empty: list.count === 0
+    emptyIcon: "present"
+    emptyTitle: "Nothing live yet"
+    emptyHint: "Verses sent live stay here, ready to present again."
+
     ListView {
         id: list
         anchors.fill: parent
@@ -29,14 +34,33 @@ PanelFrame {
 
             Rectangle {
                 anchors.fill: parent
-                color: row.active ? Design.accentSoft : "transparent"
+                color: row.active ? Design.accentSoft
+                     : rowArea.containsMouse ? Design.surface1 : "transparent"
+                Behavior on color { ColorAnimation { duration: Design.motionFast; easing.type: Easing.OutCubic } }
+            }
+
+            // On-air marker: a 3 px accent bar on the leading edge instead of
+            // a full-width rule.
+            Rectangle {
+                visible: row.active
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                anchors.topMargin: 10
+                anchors.bottomMargin: 10
+                width: 3
+                radius: 1.5
+                color: Design.accent
             }
 
             Rectangle {
                 anchors.bottom: parent.bottom
-                width: parent.width
-                height: row.active ? 1 : 1
-                color: row.active ? Design.accent : Design.surface2
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: Design.panelPadding
+                anchors.rightMargin: Design.panelPadding
+                height: 1
+                color: Design.surface1
             }
 
             Column {
@@ -54,7 +78,7 @@ PanelFrame {
                     text: row.modelData.reference.toUpperCase()
                     color: Design.textPrimary
                     font.family: Design.uiFamily
-                    font.pixelSize: 10
+                    font.pixelSize: Design.fontCaption
                     font.weight: Font.Medium
                 }
 
@@ -63,14 +87,16 @@ PanelFrame {
                     text: row.modelData.text
                     color: Design.textPrimary
                     font.family: Design.uiFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Design.fontLabel
                     lineHeight: 1.6
                     wrapMode: Text.WordWrap
                 }
             }
 
             MouseArea {
+                id: rowArea
                 anchors.fill: parent
+                hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: App.presentManualRow(row.modelData)
             }

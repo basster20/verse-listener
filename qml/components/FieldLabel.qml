@@ -3,5 +3,5 @@ import QtQuick
 Text {
     color: Design.textSecondary
     font.family: Design.uiFamily
-    font.pixelSize: 12
+    font.pixelSize: Design.fontLabel
 }

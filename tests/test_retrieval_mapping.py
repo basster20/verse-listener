@@ -74,6 +74,38 @@ def test_corpus_is_parsed_once_and_can_be_unloaded():
     assert corpus_module.load("kjv") is not first
 
 
+def test_translation_caches_are_bounded_and_keep_kjv():
+    from collections import OrderedDict
+
+    from vsl.retrieval.cache import MAX_TRANSLATION_CACHES, cached, remember
+
+    cache: OrderedDict[str, str] = OrderedDict()
+    for key in ("kjv", "nkjv", "niv", "nlt", "esv"):
+        remember(cache, key, key)
+    assert len(cache) == MAX_TRANSLATION_CACHES
+    assert list(cache) == ["kjv", "nlt", "esv"]
+    # A hit promotes the edition, so the next insertion evicts the LRU entry.
+    assert cached(cache, "nlt") == "nlt"
+    remember(cache, "nasb", "nasb")
+    assert "esv" not in cache and "nlt" in cache
+    assert "kjv" in cache
+
+
+def test_translation_caches_hold_at_most_the_working_set():
+    installed = [name for name in ("kjv", "nkjv", "niv", "nlt", "esv")
+                 if name in available_translations()]
+    if len(installed) < 4:
+        pytest.skip("working-set test needs at least four installed editions")
+    from vsl.retrieval.cache import MAX_TRANSLATION_CACHES
+
+    corpus_module.unload()
+    for name in installed:
+        corpus_module.load(name)
+    assert len(corpus_module._loaded) <= MAX_TRANSLATION_CACHES
+    assert "kjv" in corpus_module._loaded
+    assert installed[-1] in corpus_module._loaded
+
+
 def test_canonical_id_and_display_reference():
     assert canonical_id("John", 3, 16) == "John.3.16"
     assert display_reference("John", 3, 16) == "John 3:16"

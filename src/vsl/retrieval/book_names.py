@@ -540,6 +540,16 @@ _FIRST_ORDINALS = frozenset({"first", "1st", "one", "1", "i"})
 _SECOND_ORDINALS = frozenset({"second", "2nd", "two", "2", "ii"})
 #: Filler words that may separate an ordinal from the Samuel name.
 _BARE_PREFIX_WORDS = frozenset({"the", "book", "of", "to", "a", "and"})
+#: Words that open a reference ("we are reading Sam 23", "turn with me to Sam
+#: 23"). When one of these is the nearest meaningful word, the name is being
+#: called as a book with no ordinal of its own: the bare-name fallback applies,
+#: and an earlier, unrelated ordinal ("first we read Samuel 17") is not used.
+_LEAD_IN_WORDS = frozenset({
+    "reading", "read", "reads", "open", "opening", "turn", "turning", "go",
+    "going", "look", "looking", "see", "at", "in", "from", "into", "on", "is",
+    "are", "we", "us", "me", "you", "with", "let", "lets", "now", "today",
+    "please", "text", "passage", "scripture", "taken", "found", "says",
+})
 
 
 def samuel_psalms(text: str) -> tuple[str, str] | None:
@@ -571,7 +581,7 @@ def samuel_psalms(text: str) -> tuple[str, str] | None:
     before = len(words) - 2
     while before >= 0 and words[before] in _BARE_PREFIX_WORDS:
         before -= 1
-    if before < 0:
+    if before < 0 or words[before] in _LEAD_IN_WORDS:
         return "Psalms", SAMUEL_PSALMS_FALLBACK
     ordinal = words[before]
     if ordinal in _FIRST_ORDINALS:

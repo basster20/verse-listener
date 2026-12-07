@@ -18,6 +18,8 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 
+from ..retrieval.engine import PATH_SPOKEN
+
 
 @dataclass
 class RetrievalActivity:
@@ -103,9 +105,18 @@ class StreamingRetrievalCoordinator:
         self._activity = None
 
     def finish(self, utterance_id: str) -> None:
+        """Release every per-utterance entry, not just its retrieval request.
+
+        Revisions and presented-row identities are only useful while an
+        utterance can still produce another event.  A final event (or a newer
+        utterance) ends that lifetime; retaining these dictionaries made a long
+        listening session grow by one entry per utterance for its whole run.
+        """
         request = self._requests.pop(utterance_id, None)
         if request:
             self.workspace.endRequest(request)
+        self._presented.pop(utterance_id, None)
+        self._seen_revision.pop(utterance_id, None)
 
     # ----------------------------------------------------------------- handle
 
@@ -163,9 +174,13 @@ class StreamingRetrievalCoordinator:
             request = int(self.workspace.beginRequest())
             self._requests[utterance] = request
 
+        # Everything here came from speech. The automatic ordering runs as the
+        # engine's spoken search: at most five candidates and no keyword
+        # fallback, which matched ordinary talk to unrelated verses.
+        path = PATH_SPOKEN if decision.path == "auto" else decision.path
         try:
             accepted = bool(self.workspace.runRetrievalPath(
-                decision.query, decision.path, request_id=request))
+                decision.query, path, request_id=request))
         except Exception as exc:  # noqa: BLE001 - surfaced in activity, never hidden
             accepted = False
             reason = f"retrieval error: {exc.__class__.__name__}: {exc}"

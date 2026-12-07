@@ -211,7 +211,7 @@ Measured present→submission: **median 35 ms, max 46 ms** (software timing; not
 ## 12. Packaging and portability
 
 * PyInstaller **onedir** with `contents_directory='.'`; model (668 MB Q8_0 GGUF), NeMo runtime (`runtime/nemo-speech/0.3.0/bin/nemo-speech.exe` + DLLs), Bible, QML, assets and notices are all bundled. Inno Setup installs per-user (`{localappdata}\Programs\VSL`), no admin, no Python, no model download; user data in `%LOCALAPPDATA%` is untouched by install/uninstall.
-* No hardcoded development path exists in `src/` (regex scan for drive-letter/Users/Desktop/home paths: 0 matches). `_resource_root()` resolves frozen (`sys._MEIPASS`) vs source correctly; the data directory comes from `QStandardPaths` with `applicationName="VSL"` → `C:\Users\DELL\AppData\Local\VSL\VSL`.
+* No hardcoded development path exists in `src/` (regex scan for drive-letter/Users/Desktop/home paths: 0 matches). `_resource_root()` resolves frozen (`sys._MEIPASS`) vs source correctly; the data directory comes from `QStandardPaths` with `applicationName="VSL"` → `<user>\AppData\Local\VSL\VSL`.
 * The semantic pack is optional at build time and absent here — consistent with the nine pre-existing semantic test failures.
 * `dist/VSL/bundle-manifest.json` records the build directory in its `dist` field; that is generated metadata inside a build artifact, not a runtime lookup.
 * Packaged launch test: see the packaging report.

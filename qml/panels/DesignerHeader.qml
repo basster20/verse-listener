@@ -25,20 +25,15 @@ Rectangle {
             text: App.ui.feature === "themes" ? "Theme Designer" : "Scriptures"
             color: Design.textPrimary
             font.family: Design.uiFamily
-            font.pixelSize: 22
+            font.pixelSize: Design.fontDisplay
             font.weight: Font.DemiBold
-            font.letterSpacing: -0.4
+            font.letterSpacing: -0.4 * Design.trackingScale
         }
 
+        // Save state only; the theme's name lives in the library card and the
+        // inspector's Name field, not as a second label here (N-1.16).
         Row {
             spacing: 8
-
-            Text {
-                text: App.themes.activeTheme.themeName
-                color: Design.textSecondary
-                font.family: Design.uiFamily
-                font.pixelSize: 12
-            }
 
             Rectangle {
                 width: 5
@@ -53,7 +48,7 @@ Rectangle {
                 text: App.themes.activeTheme.dirty ? "Unsaved changes" : "Saved"
                 color: Design.textTertiary
                 font.family: Design.uiFamily
-                font.pixelSize: 11
+                font.pixelSize: Design.fontSmall
                 anchors.verticalCenter: parent.verticalCenter
             }
         }
@@ -68,7 +63,7 @@ Rectangle {
         AppButton {
             label: "Save changes"
             variant: "primary"
-            implicitWidth: 152
+            implicitWidth: Math.round(152 * Design.uiScale)
             implicitHeight: 50
             enabled: App.themes.activeTheme.dirty
             onClicked: App.saveTheme()
@@ -78,7 +73,7 @@ Rectangle {
             label: "Close"
             icon: "close"
             variant: "soft"
-            implicitWidth: 112
+            implicitWidth: Math.round(112 * Design.uiScale)
             implicitHeight: 50
             onClicked: App.ui.setFeature("scriptures")
         }

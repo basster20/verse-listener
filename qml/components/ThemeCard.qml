@@ -19,8 +19,9 @@ Item {
     signal duplicateRequested()
     signal deleteRequested()
 
-    // DESIGN_SPEC §3: 16:9 thumbnail plus a 56 px caption row.
-    implicitHeight: thumbHeight + 56
+    // DESIGN_SPEC §3: 16:9 thumbnail plus a 56 px caption row; the caption
+    // grows with the interface scale so its type keeps the same margins.
+    implicitHeight: thumbHeight + Math.round(56 * Design.uiScale)
     readonly property real thumbHeight: width * 9 / 16
     readonly property bool hovered: hoverArea.containsMouse
 
@@ -76,7 +77,7 @@ Item {
                 color: Design.textPrimary
                 elide: Text.ElideRight
                 font.family: Design.uiFamily
-                font.pixelSize: 12
+                font.pixelSize: Design.fontLabel
                 font.weight: Font.Medium
             }
 
@@ -88,14 +89,14 @@ Item {
                 text: "BUILT-IN"
                 color: Design.textTertiary
                 font.family: Design.uiFamily
-                font.pixelSize: 8
+                font.pixelSize: Design.fontTiny
                 font.letterSpacing: 0.6
             }
 
             Item {
                 id: menuButton
-                width: 30
-                height: 30
+                width: Math.round(30 * Design.uiScale)
+                height: Math.round(30 * Design.uiScale)
                 anchors.right: parent.right
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
@@ -131,7 +132,7 @@ Item {
                         var origin = menuButton.mapToItem(null, 0, 0)
                         return origin.y - menu.height - 4 < 8 ? menuButton.height + 8 : -menu.height - 4
                     }
-                    width: 168
+                    width: Math.round(168 * Design.uiScale)
                     padding: 6
                     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
@@ -154,7 +155,7 @@ Item {
                             delegate: Item {
                                 required property var modelData
                                 width: menu.width - 12
-                                height: 32
+                                height: Math.round(32 * Design.uiScale)
                                 opacity: modelData.enabledKey === false ? 0.4 : 1
 
                                 Rectangle {
@@ -181,7 +182,7 @@ Item {
                                         text: modelData.label
                                         color: Design.textPrimary
                                         font.family: Design.uiFamily
-                                        font.pixelSize: 12
+                                        font.pixelSize: Design.fontLabel
                                         anchors.verticalCenter: parent.verticalCenter
                                     }
                                 }

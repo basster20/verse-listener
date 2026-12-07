@@ -38,7 +38,7 @@ Rectangle {
         anchors.right: parent.right
         anchors.rightMargin: root.pillMargin
         width: toolsRow.implicitWidth + 22
-        height: 52
+        height: Math.round(52 * Design.uiScale)
         radius: 16
         color: Design.surface1
         border.width: 1
@@ -83,7 +83,7 @@ Rectangle {
         anchors.topMargin: 24
         anchors.left: parent.left
         anchors.leftMargin: root.pillMargin
-        height: 52
+        height: Math.round(52 * Design.uiScale)
         width: verseRow.implicitWidth + 20
         radius: 16
         color: Design.surface1
@@ -97,7 +97,7 @@ Rectangle {
 
             IconButton {
                 icon: "chevron-left"
-                buttonSize: 30
+                buttonSize: Math.round(30 * Design.uiScale)
                 iconSize: 14
                 tooltip: "Previous passage"
                 onClicked: App.previousVerse()
@@ -113,7 +113,7 @@ Rectangle {
                     text: App.presentation.referenceLabel
                     color: Design.textPrimary
                     font.family: Design.uiFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Design.fontLabel
                     font.weight: Font.Medium
                     elide: Text.ElideRight
                 }
@@ -123,13 +123,13 @@ Rectangle {
                     text: App.presentation.statusText
                     color: Design.textTertiary
                     font.family: Design.uiFamily
-                    font.pixelSize: 10
+                    font.pixelSize: Design.fontCaption
                 }
             }
 
             IconButton {
                 icon: "chevron-right"
-                buttonSize: 30
+                buttonSize: Math.round(30 * Design.uiScale)
                 iconSize: 14
                 tooltip: "Next passage"
                 onClicked: App.nextVerse()
@@ -217,7 +217,7 @@ Rectangle {
     Row {
         id: bottomRow
         objectName: "stageBottomBar"
-        height: 44
+        height: Math.round(44 * Design.uiScale)
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 20
         anchors.horizontalCenter: parent.horizontalCenter
@@ -225,7 +225,7 @@ Rectangle {
 
         Trough {
             anchors.verticalCenter: parent.verticalCenter
-            segmentHeight: 34
+            segmentHeight: Math.round(34 * Design.uiScale)
             options: [
                 { value: "16:9", label: "16:9" },
                 { value: "4:3", label: "4:3" },
@@ -239,7 +239,7 @@ Rectangle {
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             width: zoomRow.implicitWidth + 20
-            height: 44
+            height: Math.round(44 * Design.uiScale)
             radius: 14
             color: Design.surface1
             border.width: 1
@@ -253,7 +253,7 @@ Rectangle {
 
                 IconButton {
                     icon: "minus"
-                    buttonSize: 28
+                    buttonSize: Math.round(28 * Design.uiScale)
                     iconSize: 13
                     onClicked: App.ui.zoomOut()
                 }
@@ -263,7 +263,7 @@ Rectangle {
                     // Shrinks before the aspect trough would be clipped by the
                     // stage at the smaller audited window sizes.
                     width: Math.max(36, Math.min(92, root.width - 392))
-                    height: 22
+                    height: Math.round(22 * Design.uiScale)
                     anchors.verticalCenter: parent.verticalCenter
                     from: 0.5
                     to: 1.5
@@ -312,18 +312,18 @@ Rectangle {
 
                 IconButton {
                     icon: "plus"
-                    buttonSize: 28
+                    buttonSize: Math.round(28 * Design.uiScale)
                     iconSize: 13
                     onClicked: App.ui.zoomIn()
                 }
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 38
+                    width: Math.round(38 * Design.uiScale)
                     text: Math.round(App.ui.zoom * 100) + "%"
                     color: Design.textSecondary
                     font.family: Design.uiFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Design.fontSmall
                 }
             }
         }
@@ -335,7 +335,7 @@ Rectangle {
             text: App.ui.aspect + " · " + Math.round(slideBox.width) + "×" + Math.round(slideBox.height)
             color: Design.textTertiary
             font.family: Design.uiFamily
-            font.pixelSize: 10
+            font.pixelSize: Design.fontCaption
         }
     }
 }

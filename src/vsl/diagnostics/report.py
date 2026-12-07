@@ -133,7 +133,7 @@ def build_markdown_report(snapshot: dict) -> str:
         overall = "INCONCLUSIVE — external receiver/display not measured"
 
     lines = [
-        "# VSL N-1.12.5 diagnostic report",
+        "# LVX N-1.12.5 diagnostic report",
         "",
         f"- Session: `{snapshot.get('sessionId') or 'unknown'}`",
         f"- Mode: **{mode.upper()}**",

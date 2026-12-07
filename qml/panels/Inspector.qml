@@ -11,6 +11,10 @@ Rectangle {
 
     readonly property var theme: App.themes.activeTheme
 
+    PatternBackdrop {
+        inset: 0
+    }
+
     Rectangle {
         anchors.left: parent.left
         width: 1
@@ -40,7 +44,7 @@ Rectangle {
 
             Item {
                 width: parent.width
-                height: 48
+                height: Math.round(48 * Design.uiScale)
 
                 Text {
                     anchors.left: parent.left
@@ -48,9 +52,9 @@ Rectangle {
                     text: "Theme"
                     color: Design.textPrimary
                     font.family: Design.uiFamily
-                    font.pixelSize: 22
+                    font.pixelSize: Design.fontDisplay
                     font.weight: Font.DemiBold
-                    font.letterSpacing: -0.4
+                    font.letterSpacing: -0.4 * Design.trackingScale
                 }
 
                 Icon {
@@ -81,7 +85,7 @@ Rectangle {
                           : "User theme · schema v1"
                     color: Design.textTertiary
                     font.family: Design.uiFamily
-                    font.pixelSize: 10
+                    font.pixelSize: Design.fontCaption
                     wrapMode: Text.WordWrap
                 }
             }
@@ -101,7 +105,7 @@ Rectangle {
                 text: "Typography is stored in 1920×1080 reference pixels and scaled to every window, so themes are resolution independent."
                 color: Design.textTertiary
                 font.family: Design.uiFamily
-                font.pixelSize: 10
+                font.pixelSize: Design.fontCaption
                 lineHeight: 1.35
                 wrapMode: Text.WordWrap
             }

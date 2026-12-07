@@ -1,7 +1,7 @@
-"""Build the complete Windows x64 VSL bundle and its manifest.
+"""Build the complete Windows x64 LVX bundle and its manifest.
 
 Runs PyInstaller with ``packaging/vsl.spec``, then verifies every required
-payload component and writes ``dist/VSL/bundle-manifest.json``.
+payload component and writes ``dist/LVX/bundle-manifest.json``.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ def main(argv: list[str] | None = None) -> int:
     dist = ROOT / "dist"
     build = ROOT / "build"
     if not args.skip_clean:
-        for path in (dist / "VSL", build / "vsl"):
+        for path in (dist / "LVX", build / "vsl"):
             if path.exists():
                 shutil.rmtree(path)
     environment = dict(os.environ)
@@ -53,11 +53,11 @@ def main(argv: list[str] | None = None) -> int:
     subprocess.run(command, check=True, cwd=ROOT, env=environment)
     manifest = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "make_bundle_manifest.py"),
-         "--dist", str(dist / "VSL")],
+         "--dist", str(dist / "LVX")],
         check=False, cwd=ROOT,
     )
-    size = sum(item.stat().st_size for item in (dist / "VSL").rglob("*") if item.is_file())
-    print(f"bundle: {dist / 'VSL'} ({size / (1 << 20):.1f} MiB)")
+    size = sum(item.stat().st_size for item in (dist / "LVX").rglob("*") if item.is_file())
+    print(f"bundle: {dist / 'LVX'} ({size / (1 << 20):.1f} MiB)")
     return manifest.returncode
 
 

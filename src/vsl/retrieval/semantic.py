@@ -239,6 +239,7 @@ class SemanticIndex:
         self._row_of: dict[str, int] = {}
         self.load_ms = 0.0
         self.embed_ms = 0.0
+        self._load_lock = threading.Lock()
 
     # ------------------------------------------------------------------ load
 
@@ -251,6 +252,14 @@ class SemanticIndex:
         ``onnxruntime``/``tokenizers`` happen to be absent.
         """
 
+        if self.available:
+            return True
+        # The startup prewarm and a live search may both arrive here; only one
+        # may load the tokenizer/ONNX session (each ~70-90 MB).
+        with self._load_lock:
+            return self._ensure_locked()
+
+    def _ensure_locked(self) -> bool:
         if self.available:
             return True
         if self.detail:

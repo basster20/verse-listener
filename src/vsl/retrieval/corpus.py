@@ -23,11 +23,13 @@ import json
 import os
 import sys
 import threading
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 
 from . import book_names
 from .book_names import SEMANTIC_TO_CORPUS
+from .cache import cached, remember
 
 
 def _asset_root() -> Path:
@@ -51,7 +53,7 @@ ASSET_DIR = _asset_root() / "assets" / "bible"
 BOOK_EQUIVALENTS = dict(SEMANTIC_TO_CORPUS)
 
 _lock = threading.Lock()
-_loaded: dict[str, "Corpus"] = {}
+_loaded: OrderedDict[str, "Corpus"] = OrderedDict()
 _search_dirs: list[Path] = []
 
 
@@ -137,6 +139,12 @@ class Corpus:
         )
         self.by_id: dict[str, VerseRecord] = {record.id: record for record in self.records}
         self.book_rows: dict[str, tuple[int, int]] = {}
+        # Chapter lookups are the reference resolver's hot deterministic query.
+        # Build each chapter's tuple once, lazily, so later parses do not rescan
+        # the whole book.  We store references to the existing immutable
+        # records; no verse text or record is duplicated.
+        self._chapter_records: dict[tuple[str, int], tuple[VerseRecord, ...]] = {}
+        self._book_chapters: dict[str, tuple[int, ...]] = {}
         cursor = 0
         for book in self.books:
             start = cursor
@@ -163,17 +171,31 @@ class Corpus:
         return None
 
     def chapters(self, book: str) -> list[int]:
-        span = self.book_rows.get(canonical_book(book))
+        key = canonical_book(book)
+        cached = self._book_chapters.get(key)
+        if cached is not None:
+            return list(cached)
+        span = self.book_rows.get(key)
         if span is None:
             return []
-        return sorted({record.chapter for record in self.records[span[0]: span[1]]})
+        cached = tuple(sorted({record.chapter
+                               for record in self.records[span[0]: span[1]]}))
+        self._book_chapters[key] = cached
+        return list(cached)
 
     def verses_in(self, book: str, chapter: int) -> list[VerseRecord]:
-        span = self.book_rows.get(canonical_book(book))
+        key = (canonical_book(book), int(chapter))
+        cached = self._chapter_records.get(key)
+        if cached is not None:
+            return list(cached)
+        span = self.book_rows.get(key[0])
         if span is None:
+            self._chapter_records[key] = ()
             return []
-        return [record for record in self.records[span[0]: span[1]]
-                if record.chapter == int(chapter)]
+        cached = tuple(record for record in self.records[span[0]: span[1]]
+                       if record.chapter == key[1])
+        self._chapter_records[key] = cached
+        return list(cached)
 
     def resolve_exact(self, book: str, chapter: int, verse: int | None) -> VerseRecord | None:
         """The requested verse only when it exists; never a neighbour.
@@ -261,18 +283,20 @@ def available_translations() -> list[str]:
 
 
 def load(translation: str = "kjv") -> Corpus:
-    """Parse one bundled corpus once and keep it for the process."""
+    """Parse a corpus lazily, keeping only the bounded LRU working set."""
 
     key = (translation or "kjv").lower()
-    hit = _loaded.get(key)
-    if hit is not None:
-        return hit
+    with _lock:
+        hit = cached(_loaded, key)
+        if hit is not None:
+            return hit
     path = corpus_path(key)
     if path is None:
         raise LookupError(f"no corpus for {key!r} in {search_dirs()}")
     with _lock:
-        if key in _loaded:
-            return _loaded[key]
+        hit = cached(_loaded, key)
+        if hit is not None:
+            return hit
         with open(path, encoding="utf-8") as handle:
             payload = json.load(handle)
         rows = [(str(book), int(chapter), int(verse), str(text))
@@ -284,7 +308,7 @@ def load(translation: str = "kjv") -> Corpus:
                        str(payload.get("source") or ""),
                        str(payload.get("language") or ""),
                        str(payload.get("attribution") or ""))
-        _loaded[key] = built
+        remember(_loaded, key, built)
         return built
 
 

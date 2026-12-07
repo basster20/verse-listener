@@ -311,7 +311,7 @@ representative.
 
 Before changes:
 
-- working tree verified at `C:\Users\DELL\Desktop\VerseListener`;
+- working tree verified at `<user>\Desktop\VerseListener`;
 - snapshot created: `snapshots/native-prototype_N1124_20261202_161525.tar.gz`
   (9.4 MB);
 - snapshot verified to contain `src/vsl/asr/service.py` and

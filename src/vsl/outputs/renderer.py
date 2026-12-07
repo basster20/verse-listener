@@ -130,7 +130,7 @@ class BroadcastRenderer:
                 | Qt.WindowType.WindowTransparentForInput
             )
             view.setColor(QColor(0, 0, 0, 0))
-            view.setTitle("VSL broadcast canvas host")
+            view.setTitle("LVX broadcast canvas host")
             view.resize(1, 1)
             view.setPosition(-10000, -10000)
             view.show()
