@@ -22,6 +22,7 @@
 | Private annotated tag `v2.0.0` | tag object `b45684df3b898ac3894e795fb58305cdd1696fce`, dereferences to `2064769` |
 | Public `main` at publication | `d1f1c37d1667f1a5f7968f8b32a9347121fe7622` |
 | Public `main` after history index | `a2a993288141e6dcdccaac15de182b6651d8744a` |
+| Public `main` after screenshots | `4cdc6a3` |
 | Public `v2.0.0` tag | `d1f1c37` (release marker on the public documentation repository) |
 
 The public tag marks the release documentation commit. It is not a source

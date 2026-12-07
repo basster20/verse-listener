@@ -101,11 +101,26 @@ The README states explicitly that:
 
 ## 7. Screenshots
 
-No screenshots are included. Current LVX screenshots were not captured for the
-release, and old VSL screenshots would misrepresent the interface. The manual
-therefore describes the live controls by their labels instead of using stale or
-reconstructed images. Adding current screenshots is a documentation improvement,
-not a release blocker.
+Three screenshots were captured from the LVX 2.0.0 application and added to the
+public README. Each is a real `QQuickWindow.grabWindow()` of a live operator
+window, not a mock-up or an old VSL image.
+
+| File | Section | Shows |
+|---|---|---|
+| `docs/images/lvx-2.0.0-scriptures.png` | 6. Understanding the main interface | Scriptures workspace with John 3:16 live, both panel rows |
+| `docs/images/lvx-2.0.0-settings.png` | 6. Understanding the main interface | Settings → Scripture page and the six-page navigation |
+| `docs/images/lvx-2.0.0-outputs.png` | 13. Presentation output and NDI | Outputs sheet with NDI sending, resolution and source name |
+
+Capture method: the production `AppController` and `qml/Main.qml` were run
+against a temporary data directory, so the operator's real settings were never
+read or changed. The window was 1500×940 logical at a device pixel ratio of
+1.25, producing 1875×1055 PNGs. John 3:16 was presented through the same
+operator path the interface uses (`setReferenceQuery` → `presentManualRow`), the
+sample detection list was cleared so no SIMULATED row appears, and the NDI frame
+was captured with the sender genuinely reporting `Sending`.
+
+No old VSL screenshot is used, and no control is drawn or reconstructed. The
+release binaries were not rebuilt for this documentation change.
 
 ## 8. Public/private separation
 
