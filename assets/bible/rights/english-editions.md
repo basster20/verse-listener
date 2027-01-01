@@ -42,6 +42,6 @@ licence.
 
 ## Redistribution
 
-The VSL application code that reads these corpora is proprietary. These
-notices apply to the Bible text only and must accompany any copy of the
-bundled corpora.
+The LVX application code that reads these corpora is open source under the
+MIT License (`LICENSE`). These notices apply to the Bible text only and
+must accompany any copy of the bundled corpora.

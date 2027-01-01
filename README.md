@@ -35,7 +35,6 @@ shared presentation canvas and every output from one application process.
 ## Setup
 
 ```bash
-cd native-prototype
 python -m venv .venv
 ./.venv/Scripts/python.exe -m pip install -e ".[dev]"   # POSIX: .venv/bin/python
 ```
@@ -172,3 +171,9 @@ Themes and operator settings are saved under `data/` (git-ignored).
 - `docs/N1_11_0H_PRESENTATION_AND_WORKSPACE_COMPLETION.md` — presentation and workspace completion
 - `docs/N1_11_1_MULTILINGUAL_BIBLE_AND_VOICE_NAVIGATION.md` — multilingual navigation
 - `docs/BIBLE_TRANSLATION_RIGHTS_REGISTER.md` — translation rights and licensing
+
+## Licence
+
+LVX's own source code is open source under the MIT License. See `LICENSE`.
+Bundled third-party components and Bible texts keep their own terms. See
+`THIRD_PARTY_NOTICES.md`, `LICENSE_STATUS.md` and `assets/bible/rights/`.

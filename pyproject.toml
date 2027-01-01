@@ -8,7 +8,7 @@ version = "2.0.0"
 description = "LVX (formerly VSL) - offline Scripture presentation for churches (PySide6 + Qt Quick)"
 readme = "README.md"
 requires-python = "==3.13.*"
-license = { text = "Proprietary - all rights reserved; see LICENSE_STATUS.md" }
+license = { text = "MIT" }
 dependencies = [
     # Exact versions verified together on Windows 11 x64 with Python 3.13.7.
     "PySide6-Essentials==6.12.0",

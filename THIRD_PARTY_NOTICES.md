@@ -158,6 +158,9 @@ recorded in `docs/V1_0_1_PUBLICATION_AUTHORIZATION.md`. The verse text is
 unmodified; the copyright lines below are retained and shown in the
 application's translation metadata and in `assets/bible/rights/`.
 
+These five editions are copyrighted works. The MIT License that covers the
+LVX source code does not apply to their text; they keep their own terms.
+
 - **English Standard Version (ESV)** — © 2001 Crossway, a publishing ministry
   of Good News Publishers.
 - **New American Standard Bible (NASB)** — © 1960, 1971, 1977, 1995, 2020 The

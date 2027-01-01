@@ -1,5 +1,10 @@
 # Bible Translation Rights Register
 
+> **Open-source note (2027-01-01):** The LVX application source is published
+> under the MIT License (`LICENSE`). That licence does not cover Bible texts.
+> The five copyrighted English editions stay under their rights holders'
+> terms. See `LICENSE_STATUS.md`.
+
 ## 0. Publication basis for VSL 1.0.1 (2026-12-04)
 
 The distribution of this build is authorized by the publisher, who instructed
